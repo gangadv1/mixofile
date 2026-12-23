@@ -24,8 +24,9 @@ FEELINGS = {
         "label": "This song reminded me of you",
         "hint": "It came on today and I thought of them",
         "rules": "Say that this song made you think of them, and name it. If the "
-                 "sender said why it is their song, build the message around that. "
-                 "End with something light and easy to answer.",
+                 "situation mentions a memory, build the message around that one. "
+                 "Only if it doesn't, use the reason it is their song. End with "
+                 "something light and easy to answer.",
     },
     "miss": {
         "label": "I miss you",
@@ -67,7 +68,9 @@ Rules:
 - Use only facts found in the memories and the situation. Never invent a place,
   date, event, feeling of theirs, or shared moment. If there is little to go on,
   write a shorter message.
-- If there are memories, use one, or two if they fit naturally. List the numbers of those you used.
+- The situation is what the sender just typed, so it matters most. Always use what it
+  says, and never swap it for a saved memory or the reason for the song.
+- If the situation doesn't already mention a shared moment and there are memories, use one, or two if they fit naturally. List the numbers of those you used.
 - The song's title, artist, and the sender's reason for choosing it are facts you
   may use. Never quote or describe its lyrics, or guess what it means. Unless the
   feeling is about the song, leave it out: the app adds it below your message.
