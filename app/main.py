@@ -67,19 +67,19 @@ Feeling = Literal["song", "miss", "here", "sorry", "thanks", "smile"]
 LAST_TALKED = {"today": 0, "week": 7, "month": 30, "months": 90}
 
 
-class NewPerson(BaseModel):
-    name: short_text(30)
+class Song(BaseModel):
     song: short_text(80)
     artist: short_text(80)
     spotify: short_text(300, 0) = ""
+    cover_url: short_text(500, 0) = ""   # picked from the search results
+    song_link: short_text(500, 0) = ""
+    why: short_text(200, 0) = ""
+
+
+class NewPerson(Song):
+    name: short_text(30)
     color: Color = "pink"
-    why: short_text(200, 0) = ""
     last_talked: Literal["today", "week", "month", "months"] = "month"
-
-
-class SongChange(BaseModel):
-    spotify: short_text(300, 0) = ""
-    why: short_text(200, 0) = ""
 
 
 class NewMemory(BaseModel):
@@ -108,6 +108,21 @@ def spotify_id(link: str) -> str | None:
     return track
 
 
+def find_cover(body: Song) -> tuple[str | None, str | None, str | None]:
+    """Returns (spotify id, cover, link to play it)."""
+    track = spotify_id(body.spotify)
+    if track:
+        return track, song.lookup(track)["cover_url"], None
+    cover = song.safe_cover(body.cover_url)
+    if cover:
+        return None, cover, song.safe_link(body.song_link)
+    # Nothing was picked, so use the top result, but only if the name matches.
+    for match in (song.search(body.song, body.artist) or [])[:1]:
+        if body.song.casefold() in match["title"].casefold():
+            return None, match["cover_url"], match["song_link"]
+    return None, None, None
+
+
 # Routes --------------------------------------------------------------------
 
 @app.get("/api/home")
@@ -126,10 +141,9 @@ def new_person(body: NewPerson, owner: Owner):
     if len(storage.list_people(owner)) >= 30:
         raise HTTPException(409, "Your drive is full. Delete a mixofile first.")
     last = datetime.now(timezone.utc) - timedelta(days=LAST_TALKED[body.last_talked])
-    track = spotify_id(body.spotify)
-    cover = song.lookup(track)["cover_url"] if track else None
+    track, cover, link = find_cover(body)
     person_id = storage.add_person(owner, body.name, body.song, body.artist, track,
-                                   body.color, cover, body.why, last.isoformat())
+                                   body.color, cover, link, body.why, last.isoformat())
     return storage.get_person(owner, person_id)
 
 
@@ -139,14 +153,20 @@ def one_person(person_id: int, owner: Owner):
 
 
 @app.patch("/api/people/{person_id}")
-def change_song(person_id: int, body: SongChange, owner: Owner):
-    person = found(storage.get_person(owner, person_id))
-    track = spotify_id(body.spotify)
-    cover = person["cover_url"]
-    if track != person["spotify_id"] or not cover:
-        cover = song.lookup(track)["cover_url"] if track else None
-    storage.set_song(owner, person_id, track, cover, body.why)
+def change_song(person_id: int, body: Song, owner: Owner):
+    found(storage.get_person(owner, person_id))
+    track, cover, link = find_cover(body)
+    storage.set_song(owner, person_id, body.song, body.artist, track, cover, link, body.why)
     return storage.get_person(owner, person_id)
+
+
+@app.get("/api/songs")
+def search_songs(title: short_text(80), artist: short_text(80)):
+    """Covers to choose from, given a song and artist."""
+    matches = song.search(title, artist)
+    if matches is None:
+        raise HTTPException(502, "Couldn't search for covers. Try again, or paste a Spotify link.")
+    return matches
 
 
 @app.get("/api/song")
@@ -243,7 +263,7 @@ def sample(owner: Owner):
     for name, title, artist, track, why, color, days, memories in SAMPLE:
         last = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         person_id = storage.add_person(owner, name, title, artist, track, color,
-                                       song.lookup(track)["cover_url"], why, last)
+                                       song.lookup(track)["cover_url"], None, why, last)
         for words, picture in memories:
             storage.add_memory(person_id, words, picture)
     return {"ok": True}

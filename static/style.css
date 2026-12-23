@@ -56,8 +56,12 @@ main:focus { outline: none; }
 .art { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 4px; }
 .art.empty { display: grid; place-items: center; background: var(--purple); font-size: 30px; }
 .sleeve .art { position: relative; z-index: 1; }
-#found .art { width: 120px; } #found:empty { display: none; }
-#song-form { display: grid; gap: 14px; margin-top: 14px; } details.card { display: block; } summary { font-weight: 800; cursor: pointer; }
+.found > .art { width: 120px; } .found:empty { display: none; }
+.covers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.covers label { position: relative; align-content: start; padding: 6px; border: 3px solid transparent; border-radius: 12px; background: #fff; font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; cursor: pointer; }
+.covers label:has(:checked) { border-color: var(--ink); } .covers label:has(:focus-visible) { outline: 4px solid #1f6fd0; }
+.covers input { position: absolute; opacity: 0; }
+#song-fields, #song-form { display: grid; gap: 14px; margin-top: 14px; } #song-fields { margin-top: 0; } details.card { display: block; } summary { font-weight: 800; cursor: pointer; }
 .record p a, .record p .hand { display: block; margin-top: 6px; color: inherit; }
 .attach { display: grid; grid-template-columns: 26px 64px 1fr; gap: 14px; align-items: center; background: #fff; border: var(--line); border-radius: 16px; padding: 12px; cursor: pointer; }
 .attach span span { display: block; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }

@@ -47,7 +47,7 @@ To watch the bandit learn with pretend voters, run `python -m evals.simulate_lea
 
 ## Album covers
 
-The covers are the real ones, loaded from Spotify when you paste a song link. This project stores only the link, not the picture. Each cover is shown whole and unedited, with a link back to the song. All artwork belongs to its owners.
+Type a song and artist, and Mixofile finds the real cover using Apple's public music search. You can paste a Spotify link instead. This project stores only the link, not the picture. Each cover is shown whole and unedited, with a link to play the song. All artwork belongs to its owners.
 
 **Built with:** Python, FastAPI, SQLite, Gemini, and plain HTML, CSS and JavaScript.
 

@@ -10,7 +10,10 @@ from app import learning, memo, song, storage
 from app.main import app
 
 COVER = "https://i.scdn.co/image/abc"
-real_lookup = song.lookup
+APPLE = {"title": "dorothea", "artist": "Taylor Swift", "album": "evermore",
+         "cover_url": "https://is1-ssl.mzstatic.com/a/300x300bb.jpg",
+         "song_link": "https://music.apple.com/in/album/1?i=2"}
+real_lookup, real_search = song.lookup, song.search
 MIMI = {"name": "Mimi", "song": "dorothea", "artist": "Taylor Swift"}
 
 
@@ -20,6 +23,7 @@ def fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setattr(song, "lookup",
                         lambda track: {"title": "dorothea", "cover_url": COVER})
+    monkeypatch.setattr(song, "search", lambda title, artist: [])
     storage.init()
 
 
@@ -185,12 +189,12 @@ def test_bandit_tries_everything_at_first():
 def test_song_link_brings_the_real_cover(client):
     link = "https://open.spotify.com/track/" + "b" * 22
     pid = add_mimi(client)
-    r = client.patch(f"/api/people/{pid}", json={"spotify": link, "why": "our bus song"})
+    r = client.patch(f"/api/people/{pid}", json={**MIMI, "spotify": link, "why": "our bus song"})
     assert r.json()["cover_url"] == COVER
     assert r.json()["why"] == "our bus song"
     assert client.get("/api/song", params={"link": link}).json()["title"] == "dorothea"
     assert client.get("/api/song", params={"link": "https://example.com"}).status_code == 422
-    assert TestClient(app).patch(f"/api/people/{pid}", json={}).status_code == 404
+    assert TestClient(app).patch(f"/api/people/{pid}", json=MIMI).status_code == 404
 
 
 def test_cover_must_come_from_spotify(monkeypatch):
@@ -265,3 +269,46 @@ def test_wrong_key_is_explained_and_not_retried(client, monkeypatch):
     r = write(client, add_mimi(client))
     assert "API key" in r.json()["detail"]
     assert len(fake.tried) == 1
+
+
+class Page:
+    """A pretend web reply."""
+    def __init__(self, data):
+        self.data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+def test_apple_search_reads_covers_and_skips_repeats(monkeypatch):
+    row = {"trackName": "dorothea", "artistName": "Taylor Swift", "collectionName": "evermore",
+           "artworkUrl100": "https://is1-ssl.mzstatic.com/a/100x100bb.jpg",
+           "trackViewUrl": "https://music.apple.com/in/album/1?i=2"}
+    bad = {**row, "artworkUrl100": "https://evil.com/100x100bb.jpg"}
+    monkeypatch.setattr(song.requests, "get", lambda *a, **k: Page({"results": [row, row, bad]}))
+    assert real_search("dorothea", "Taylor Swift") == [APPLE]
+
+
+def test_picked_cover_is_saved(client):
+    picked = {"cover_url": APPLE["cover_url"], "song_link": APPLE["song_link"]}
+    p = client.post("/api/people", json={**MIMI, **picked}).json()
+    assert (p["cover_url"], p["song_link"]) == (APPLE["cover_url"], APPLE["song_link"])
+    evil = {"cover_url": "https://evil.com/x.jpg", "song_link": "javascript:alert(1)"}
+    p = client.post("/api/people", json={**MIMI, **evil}).json()
+    assert (p["cover_url"], p["song_link"]) == (None, None)
+
+
+def test_cover_is_found_when_nothing_was_picked(client, monkeypatch):
+    monkeypatch.setattr(song, "search", lambda title, artist: [APPLE])
+    assert client.post("/api/people", json=MIMI).json()["cover_url"] == APPLE["cover_url"]
+    other = {**MIMI, "song": "Something else"}
+    assert client.post("/api/people", json=other).json()["cover_url"] is None
+
+
+def test_search_problem_is_explained(client, monkeypatch):
+    monkeypatch.setattr(song, "search", lambda title, artist: None)
+    r = client.get("/api/songs", params={"title": "a", "artist": "b"})
+    assert r.status_code == 502

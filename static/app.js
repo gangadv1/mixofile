@@ -52,12 +52,48 @@ const count = (n) => `${n} ${n === 1 ? 'memory' : 'memories'}`;
 const art = (p) => p.cover_url
   ? `<img class="art" src="${esc(p.cover_url)}" alt="" referrerpolicy="no-referrer">`
   : '<span class="art empty" aria-hidden="true">♪</span>';
-const trackLink = (p) => (p.spotify_id ? `https://open.spotify.com/track/${p.spotify_id}` : '');
+const trackLink = (p) => (p.spotify_id ? `https://open.spotify.com/track/${p.spotify_id}` : p.song_link || '');
+
+// The song part of a form. Used for new people and for editing a song.
+const songFields = (p) => `
+  <label>Song name<input name="song" maxlength="80" required value="${esc(p.song)}"></label>
+  <label>Artist<input name="artist" maxlength="80" required value="${esc(p.artist)}"></label>
+  <input type="hidden" name="cover_url" value="${esc(p.cover_url ?? '')}"><input type="hidden" name="song_link" value="${esc(p.song_link ?? '')}">
+  <div class="found" aria-live="polite">${p.cover_url ? art(p) : ''}</div>
+  <button class="btn small white" type="button" data-do="find-cover">Find the cover</button>
+  <label>Why is this their song? (optional)<input name="why" maxlength="200" value="${esc(p.why)}" placeholder="We played it the whole way home"></label>
+  <details><summary>Use a Spotify link instead</summary><label>Spotify song link<input name="spotify" type="url" maxlength="300" value="${p.spotify_id ? trackLink(p) : ''}" placeholder="In Spotify: Share, then Copy Song Link"></label></details>`;
+const noSong = { song: '', artist: '', why: '' };
+
+function pickCover(form, match) {
+  form.elements.cover_url.value = match?.cover_url ?? '';
+  form.elements.song_link.value = match?.song_link ?? '';
+}
+
+async function findCover(form) {
+  const box = $('.found', form);
+  const title = form.elements.song.value.trim();
+  const artist = form.elements.artist.value.trim();
+  if (!title || !artist) { box.textContent = 'Type the song and the artist first.'; return; }
+  form.elements.spotify.value = '';
+  pickCover(form, null);
+  box.textContent = 'Looking for the cover…';
+  let matches;
+  try {
+    matches = await api('GET', `songs?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
+  } catch (e) { box.textContent = e.message; return; }
+  // Ignore this answer if the person has typed something else since.
+  if (title !== form.elements.song.value.trim() || artist !== form.elements.artist.value.trim()) return;
+  if (!matches.length) { box.textContent = 'No cover found. Check the spelling, or use a Spotify link.'; return; }
+  box.innerHTML = `<fieldset><legend>Tap the right cover</legend><div class="covers">${matches.map((m, i) => `<label><input type="radio" name="pick" value="${i}" ${i ? '' : 'checked'}>${art(m)}<span>${esc(m.title)}<br>${esc(m.artist)}</span></label>`).join('')}</div></fieldset>`;
+  pickCover(form, matches[0]);
+  box.onchange = (e) => pickCover(form, matches[Number(e.target.value)]);
+}
 
 // The message people actually send: the memo, then the song.
 function withSong(words, p, feeling) {
   const intro = feeling === 'song' ? '' : 'This song reminded me of you: ';
-  return `${words}\n\n🎵 ${intro}${p.song}, ${p.artist}${p.spotify_id ? `\n${trackLink(p)}` : ''}`;
+  return `${words}\n\n🎵 ${intro}${p.song}, ${p.artist}${trackLink(p) ? `\n${trackLink(p)}` : ''}`;
 }
 
 // Pages ---------------------------------------------------------------------
@@ -105,10 +141,8 @@ function showPerson() {
   view.innerHTML = `<div class="band pinkish"><div class="title"><a class="btn small yellow" href="#home">Back to drive</a><h1>${esc(p.name)}’s mixofile</h1></div>
     <div class="desk"><section>
       ${cassette(esc(shorten(p.song, 22)))}
-      <div class="record"><div class="sleeve">${art(p)}<span class="vinyl"></span></div><p><b>${esc(p.song)}</b>${esc(p.artist)}${p.why ? `<span class="hand">${esc(p.why)}</span>` : ''}${p.spotify_id ? `<a href="${trackLink(p)}" target="_blank" rel="noopener">Listen on Spotify</a>` : ''}</p></div>
-      <details class="card" ${p.spotify_id ? '' : 'open'}><summary>${p.spotify_id ? 'Edit song' : 'Add the real album cover'}</summary><form id="song-form">
-        <label>Spotify song link<input name="spotify" type="url" maxlength="300" value="${trackLink(p)}" placeholder="https://open.spotify.com/track/..."></label>
-        <label>Why is this their song?<input name="why" maxlength="200" value="${esc(p.why)}" placeholder="We played it the whole way home"></label>
+      <div class="record"><div class="sleeve">${art(p)}<span class="vinyl"></span></div><p><b>${esc(p.song)}</b>${esc(p.artist)}${p.why ? `<span class="hand">${esc(p.why)}</span>` : ''}${trackLink(p) ? `<a href="${esc(trackLink(p))}" target="_blank" rel="noopener">Listen on ${p.spotify_id ? 'Spotify' : 'Apple Music'}</a>` : ''}</p></div>
+      <details class="card" ${p.cover_url ? '' : 'open'}><summary>${p.cover_url ? 'Edit song' : 'Add the album cover'}</summary><form id="song-form">${songFields(p)}
         <button class="btn small blue">Save song</button></form></details>
       ${p.spotify_id ? `<iframe title="Spotify player" src="https://open.spotify.com/embed/track/${esc(p.spotify_id)}" height="152" loading="lazy" allow="encrypted-media; clipboard-write; fullscreen"></iframe>` : ''}
       <h2>Memories</h2>
@@ -144,7 +178,7 @@ function showMemo() {
     ${m.needs_care ? '<p class="care" role="alert">This sounds serious, and a message may not be enough. If someone could be in danger, call them or go to them, tell someone you trust, and contact your local emergency number.</p>' : ''}
     <label class="paper">Your memo. Change anything you like.<textarea id="memo-text" class="hand" rows="7" maxlength="1000">${esc(m.text)}</textarea></label>
     <p class="source"><b>Memory used:</b> ${used || 'none'}. Check it’s all true before you send it.</p>
-    <label class="attach"><input type="checkbox" id="with-song" ${m.noSong ? '' : 'checked'}>${art(person)}<span>Send the song too<span>${draft.feelingUsed === 'song' ? '' : 'This song reminded me of you: '}${esc(person.song)}, ${esc(person.artist)}</span>${person.spotify_id ? '' : '<span>Add a Spotify link so they can play it.</span>'}</span></label>
+    <label class="attach"><input type="checkbox" id="with-song" ${m.noSong ? '' : 'checked'}>${art(person)}<span>Send the song too<span>${draft.feelingUsed === 'song' ? '' : 'This song reminded me of you: '}${esc(person.song)}, ${esc(person.artist)}</span>${trackLink(person) ? '' : '<span>Find its cover to add a link they can play.</span>'}</span></label>
     <div class="row"><button class="btn green" data-do="whatsapp">Send on WhatsApp</button><button class="btn pink" data-do="copy">Copy</button><button class="btn white" data-do="later">${m.later ? 'It’s in your pile' : 'Not yet'}</button><button class="btn white" data-do="sent">I sent it</button></div>
     <div class="row vote"><b>Did this sound like you?</b>${[['yes', 'That’s me'], ['no', 'Not really']].map(([k, t]) => `<button class="btn small ${m.vote === k ? 'blue' : 'white'}" data-do="vote" data-id="${k}" aria-pressed="${m.vote === k}">${t}</button>`).join('')}</div>`;
 }
@@ -167,6 +201,7 @@ async function route() {
       person = await api('GET', `people/${id}`);
       draft ??= { feeling: 'song', notes: {}, memo: null };
       showPerson();
+      if (!person.cover_url) findCover($('#song-form'));
     } else if (hash === 'later') showLater();
     else if (hash === 'learning') await showLearning();
     else showHome();
@@ -199,7 +234,8 @@ function laterText(id) {
 }
 
 const actions = {
-  'open-new': () => { $('#person-form .error').textContent = ''; $('#new-person').showModal(); },
+  'open-new': () => { $('#person-form .error').textContent = ''; $('#song-fields').innerHTML = songFields(noSong); $('#new-person').showModal(); },
+  'find-cover': (id, el) => findCover(el.form),
   close: () => $('#new-person').close(),
   sample: async () => { await api('POST', 'sample'); await route(); },
   feeling: (id) => { draft.feeling = id; showFeelings(); },
@@ -234,7 +270,7 @@ async function refreshPerson() {
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-do]');
   if (!el) return;
-  try { await actions[el.dataset.do](el.dataset.id); } catch (err) { toast(err.message); }
+  try { await actions[el.dataset.do](el.dataset.id, el); } catch (err) { toast(err.message); }
 });
 
 document.addEventListener('input', (e) => {
@@ -242,17 +278,21 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'with-song') draft.memo.noSong = !e.target.checked;
 });
 
-// Show the real title and cover as soon as a Spotify link is pasted.
-$('#person-form').spotify.addEventListener('change', async (e) => {
-  const form = e.target.form;
-  $('.error', form).textContent = '';
-  $('#found').innerHTML = '';
-  if (!e.target.value.trim()) return;
-  try {
-    const s = await api('GET', `song?link=${encodeURIComponent(e.target.value.trim())}`);
-    if (s.title && !form.song.value) form.song.value = s.title.slice(0, 80);
-    if (s.cover_url) $('#found').innerHTML = art(s);
-  } catch (err) { $('.error', form).textContent = err.message; }
+// Find covers by themselves once both boxes are filled, or from a Spotify link.
+document.addEventListener('change', async (e) => {
+  const { form, name } = e.target;
+  if (!form?.elements.cover_url) return;
+  if (name === 'song' || name === 'artist') {
+    if (form.elements.song.value.trim() && form.elements.artist.value.trim()) await findCover(form);
+  } else if (name === 'spotify' && e.target.value.trim()) {
+    const box = $('.found', form);
+    try {
+      const s = await api('GET', `song?link=${encodeURIComponent(e.target.value.trim())}`);
+      pickCover(form, null);
+      if (s.title && !form.elements.song.value) form.elements.song.value = s.title.slice(0, 80);
+      box.innerHTML = s.cover_url ? art(s) : 'Spotify didn’t send a cover for that link.';
+    } catch (err) { box.textContent = err.message; }
+  }
 });
 
 document.addEventListener('submit', async (e) => {
@@ -265,13 +305,12 @@ document.addEventListener('submit', async (e) => {
     if (form.id === 'person-form') {
       const made = await api('POST', 'people', values);
       form.reset();
-      $('#found').innerHTML = '';
       $('#new-person').close();
       location.hash = `person-${made.id}`;
     } else if (form.id === 'song-form') {
       person = await api('PATCH', `people/${person.id}`, values);
       await refreshPerson();
-      toast(values.spotify && !person.cover_url ? 'Saved, but Spotify didn’t send a cover. Try again later.' : 'Song saved.');
+      toast(person.cover_url ? 'Song saved.' : 'Song saved, but no cover was found.');
     } else if (form.id === 'memory-form') {
       await api('POST', `people/${person.id}/memories`, values);
       await refreshPerson();
