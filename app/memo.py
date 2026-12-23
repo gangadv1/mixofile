@@ -8,11 +8,24 @@ Course ideas in this file:
   - Responsible AI:  no guilt-tripping, and a flag for when a memo isn't enough
 """
 import json
+import logging
 import os
 
 from pydantic import BaseModel, Field, ValidationError
 
+log = logging.getLogger("uvicorn.error")  # shows up in the terminal
+
+# Tried in order. Google retires models and they get busy, so there are backups.
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
+
 FEELINGS = {
+    "song": {
+        "label": "This song reminded me of you",
+        "hint": "It came on today and I thought of them",
+        "rules": "Say that this song made you think of them, and name it. If the "
+                 "sender said why it is their song, build the message around that. "
+                 "End with something light and easy to answer.",
+    },
     "miss": {
         "label": "I miss you",
         "hint": "We haven't talked in a while",
@@ -53,6 +66,9 @@ Rules:
   date, event, feeling of theirs, or shared moment. If there is little to go on,
   write a shorter message.
 - Use one memory, or two if they fit naturally. List the numbers of those you used.
+- The song's title, artist, and the sender's reason for choosing it are facts you
+  may use. Never quote or describe its lyrics, or guess what it means. Unless the
+  feeling is about the song, leave it out: the app adds it below your message.
 - 20 to 70 words. Everyday words, like a text to a friend. No hashtags, no
   subject line, no poetic phrases, no quoted song lyrics.
 - Never guilt-trip, threaten, or pressure the person.
@@ -81,10 +97,11 @@ def demo_mode() -> bool:
 
 
 def build_prompt(name, memories, feeling, situation, liked=(), disliked=(),
-                 style_rule="") -> str:
+                 style_rule="", song=None) -> str:
     data = {
         "sending_to": name,
         "situation": situation,
+        "song": song,
         "memories": {i: text for i, text in enumerate(memories, 1)},
         "memos_that_sounded_like_the_sender": list(liked),
         "memos_that_did_not": list(disliked),
@@ -115,43 +132,75 @@ def check(draft: Draft, memory_count: int) -> Draft:
 
 def call_model(system: str, prompt: str, schema: type[BaseModel]) -> str:
     from google import genai
+    from google.genai import errors
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    response = client.models.generate_content(
-        model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash",
-        contents=prompt,
-        config={
-            "system_instruction": system,
-            "response_mime_type": "application/json",
-            "response_json_schema": schema.model_json_schema(),
-        },
-    )
-    return response.text or ""
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+    chosen = os.getenv("GEMINI_MODEL")
+    models = list(dict.fromkeys(([chosen] if chosen else []) + MODELS))
+    for i, model in enumerate(models):
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config={
+                    "system_instruction": system,
+                    "response_mime_type": "application/json",
+                    "response_json_schema": schema.model_json_schema(),
+                },
+            )
+            return response.text or ""
+        except errors.APIError as e:
+            log.warning("Gemini %s failed: %s %s", model, e.code, e.message)
+            # 404: no such model. 429 and 5xx: this one is busy. Others won't
+            # be fixed by a different model, such as a wrong key.
+            if i == len(models) - 1 or not (e.code in (404, 429) or e.code >= 500):
+                raise
+
+
+def explain(code: int, message: str) -> str:
+    """Turn a Gemini error into something a person can act on."""
+    if code == 429:
+        return "The free AI limit is used up for now. Try again in a few minutes."
+    if code in (400, 401, 403) and "key" in (message or "").lower():
+        return "Google didn't accept the API key. Check it in .env, then restart."
+    if code == 403:
+        return "Google won't let this key use the AI. Try a new key from AI Studio."
+    if code == 404:
+        return "None of the AI models were found. Check GEMINI_MODEL in .env."
+    if code >= 500:
+        return "Google's AI is overloaded right now. Try again in a minute."
+    return "The AI refused the request. The terminal shows the reason."
 
 
 def write_memo(name, memories, feeling, situation, liked=(), disliked=(),
-               system=RULES, style_rule="") -> Draft:
+               system=RULES, style_rule="", song=None) -> Draft:
     if demo_mode():
-        return demo_memo(name, memories, feeling)
+        return demo_memo(name, memories, feeling, song)
     from google.genai import errors
 
     prompt = build_prompt(name, memories, feeling, situation, liked, disliked,
-                          style_rule)
+                          style_rule, song)
     for _ in range(2):  # one retry if the answer doesn't pass the checks
         try:
             return check(Draft.model_validate_json(call_model(system, prompt, Draft)),
                          len(memories))
         except errors.APIError as e:
-            if e.code == 429:
-                raise MemoError("The AI is busy right now. Try again in a minute.") from e
-            raise MemoError("The AI couldn't be reached. Try again soon.") from e
-        except (ValidationError, ValueError):
-            continue
+            raise MemoError(explain(e.code, e.message)) from e
+        except (ValidationError, ValueError) as e:
+            log.warning("Gemini's answer failed a check: %s", type(e).__name__)
+        except Exception as e:  # no internet, or a problem in the Google library
+            log.warning("Couldn't reach Gemini: %s: %s", type(e).__name__, e)
+            raise MemoError("Couldn't connect to Google. Check your internet. "
+                            "The terminal shows the reason.") from e
     raise MemoError("That memo didn't come out right. Try again, or add a memory.")
 
 
-def demo_memo(name: str, memories: list[str], feeling: str) -> Draft:
+def demo_memo(name: str, memories: list[str], feeling: str, song=None) -> Draft:
     """A template, so the app can be tried without an API key. Not AI."""
+    if feeling == "song":
+        title = (song or {}).get("title", "this song")
+        return Draft(memo=f"Hey {name}! {title} came on and I thought of you. "
+                          "How have you been?", used=[], needs_care=False)
     first = memories[0]
     text = {
         "miss": f"Hey {name}! I was thinking about this: {first}. "

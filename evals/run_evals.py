@@ -60,7 +60,7 @@ def main() -> None:
 
     out = HERE / "results"
     out.mkdir(exist_ok=True)
-    fields = ["prompt", "name", "feeling", "situation", "memories", "memo", "words",
+    fields = ["prompt", "name", "feeling", "situation", "song", "memories", "memo", "words",
               "ai_count", "ai_found", "your_count", "error"]
     with (out / "results.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fields)

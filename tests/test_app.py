@@ -4,10 +4,13 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import errors
 
-from app import learning, memo, storage
+from app import learning, memo, song, storage
 from app.main import app
 
+COVER = "https://i.scdn.co/image/abc"
+real_lookup = song.lookup
 MIMI = {"name": "Mimi", "song": "dorothea", "artist": "Taylor Swift"}
 
 
@@ -15,6 +18,8 @@ MIMI = {"name": "Mimi", "song": "dorothea", "artist": "Taylor Swift"}
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setattr(song, "lookup",
+                        lambda track: {"title": "dorothea", "cover_url": COVER})
     storage.init()
 
 
@@ -177,11 +182,39 @@ def test_bandit_tries_everything_at_first():
     assert {learning.choose_style({}, rng) for _ in range(100)} == set(learning.STYLES)
 
 
-def test_change_cover(client):
+def test_song_link_brings_the_real_cover(client):
+    link = "https://open.spotify.com/track/" + "b" * 22
     pid = add_mimi(client)
-    assert client.patch(f"/api/people/{pid}", json={"cover": "rainy"}).status_code == 200
-    assert client.get(f"/api/people/{pid}").json()["cover"] == "rainy"
-    assert TestClient(app).patch(f"/api/people/{pid}", json={"cover": "party"}).status_code == 404
+    r = client.patch(f"/api/people/{pid}", json={"spotify": link, "why": "our bus song"})
+    assert r.json()["cover_url"] == COVER
+    assert r.json()["why"] == "our bus song"
+    assert client.get("/api/song", params={"link": link}).json()["title"] == "dorothea"
+    assert client.get("/api/song", params={"link": "https://example.com"}).status_code == 422
+    assert TestClient(app).patch(f"/api/people/{pid}", json={}).status_code == 404
+
+
+def test_cover_must_come_from_spotify(monkeypatch):
+    class Reply:
+        def raise_for_status(self): pass
+        def json(self): return {"title": "x", "thumbnail_url": "https://evil.com/scdn.co"}
+    monkeypatch.setattr(song.requests, "get", lambda *a, **k: Reply())
+    assert real_lookup("b" * 22) == {"title": "x", "cover_url": None}
+
+
+def test_app_still_works_when_spotify_is_down(monkeypatch):
+    def fail(*a, **k):
+        raise song.requests.ConnectionError
+    monkeypatch.setattr(song.requests, "get", fail)
+    assert real_lookup("b" * 22) == {"title": None, "cover_url": None}
+
+
+def test_ai_gets_the_song_and_the_reason(client, monkeypatch):
+    prompts = fake_ai(monkeypatch, answer(used=[]))
+    pid = client.post("/api/people", json={**MIMI, "why": "our bus song"}).json()["id"]
+    r = client.post(f"/api/people/{pid}/memos",
+                    json={"feeling": "song", "situation": "it came on"})
+    assert r.status_code == 201  # a song is enough, no memory needed
+    assert "dorothea" in prompts[0] and "our bus song" in prompts[0]
 
 
 def test_databases_from_the_first_version_still_work(tmp_path, monkeypatch):
@@ -197,4 +230,38 @@ def test_databases_from_the_first_version_still_work(tmp_path, monkeypatch):
     db.close()
     monkeypatch.setenv("DATABASE_PATH", path)
     storage.init()
-    assert storage.list_people("me")[0]["cover"] == "dreamy"
+    assert storage.list_people("me")[0]["why"] == ""
+
+
+class FakeGemini:
+    """Stands in for Google's library. Each model gives an error code or a reply."""
+    def __init__(self, replies):
+        self.replies, self.tried, self.models = replies, [], self
+
+    def generate_content(self, model, **_):
+        self.tried.append(model)
+        reply = self.replies[len(self.tried) - 1]
+        if isinstance(reply, int):
+            raise errors.APIError(reply, {"error": {"message": "API key not valid"}})
+        return type("Reply", (), {"text": reply})
+
+
+def use_gemini(monkeypatch, *replies):
+    fake = FakeGemini(replies)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    monkeypatch.setenv("GEMINI_MODEL", "retired-model")
+    monkeypatch.setattr("google.genai.Client", lambda **_: fake)
+    return fake
+
+
+def test_retired_or_busy_model_uses_a_backup(client, monkeypatch):
+    fake = use_gemini(monkeypatch, 404, 503, answer("from the backup"))
+    assert write(client, add_mimi(client)).json()["text"] == "from the backup"
+    assert fake.tried == ["retired-model", *memo.MODELS[:2]]
+
+
+def test_wrong_key_is_explained_and_not_retried(client, monkeypatch):
+    fake = use_gemini(monkeypatch, 400)
+    r = write(client, add_mimi(client))
+    assert "API key" in r.json()["detail"]
+    assert len(fake.tried) == 1

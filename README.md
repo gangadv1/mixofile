@@ -1,8 +1,8 @@
 # Mixofile
 
-**A cute memory drive that helps you find the words for your favourite people.**
+**This song reminded me of you: send someone their song, with the right words.**
 
-Sometimes you know what you feel but not how to say it. In Mixofile, each person gets a folder with their song and your memories. Pick a feeling, say what's going on, and it turns a real memory into a short message for you to edit and send yourself.
+Hearing a song and thinking of someone is a good reason to text them, but finding the words can be hard. In Mixofile, each person gets a folder with their song and your memories. It helps you write a short message, then you send it yourself with the song attached.
 
 ![Home screen with a smiling cassette and a folder for each person](docs/home.png)
 ![An open mixofile with memory cards and a memo](docs/mixofile.png)
@@ -14,7 +14,7 @@ The idea started with my own playlist, where every song belongs to a person or a
 ## How it works
 
 ```
-memories + feeling + situation
+song + memories + feeling + situation
         |
         v
 prompt rules  +  memos you said sounded like you
@@ -45,9 +45,9 @@ On top of that, your own liked and edited memos are shown to Gemini as examples,
 
 To watch the bandit learn with pretend voters, run `python -m evals.simulate_learning`.
 
-## Covers
+## Album covers
 
-The animated album covers are original drawings based on moods, not copies of real covers. If you add a Spotify link, the official player shows the real one.
+The covers are the real ones, loaded from Spotify when you paste a song link. This project stores only the link, not the picture. Each cover is shown whole and unedited, with a link back to the song. All artwork belongs to its owners.
 
 **Built with:** Python, FastAPI, SQLite, Gemini, and plain HTML, CSS and JavaScript.
 
@@ -64,7 +64,7 @@ python -m uvicorn app.main:app --reload
 
 Open http://localhost:8000. Without an API key it runs in **demo mode**, which uses templates instead of AI.
 
-To turn the AI on, copy `.env.example` to `.env`, add a key from [Google AI Studio](https://aistudio.google.com), and restart. Never commit `.env`.
+To turn the AI on, copy `.env.example` to `.env`, add a key from [Google AI Studio](https://aistudio.google.com), and restart. Never commit `.env`. If memos don't work, run `python -m app.check` to find out why.
 
 ## Test it
 
@@ -73,7 +73,7 @@ python -m pytest           # the app itself, no key needed
 python -m evals.run_evals  # the AI's writing, needs a key
 ```
 
-The evals write memos for 12 made-up cases using a one-line prompt and the app's real prompt, then look for invented details in both. The checker is also an AI, so the results need reading by a person.
+The evals write memos for 14 made-up cases using a one-line prompt and the app's real prompt, then look for invented details in both. The checker is also an AI, so the results need reading by a person.
 
 **Results:** not run yet.
 
@@ -91,14 +91,14 @@ SQLite is a file, so on hosts with temporary storage the data disappears on rest
 
 - No accounts. A random cookie links a drive to one browser, so clearing cookies loses it.
 - Memories are stored unencrypted on the server, so whoever runs it can read them.
-- To write a memo, the nickname, memories, what you typed, and up to six earlier memos go to Google's Gemini. Google may use free-tier data to improve its products.
+- To write a memo, the nickname, song, memories, what you typed, and up to six earlier memos go to Google's Gemini. Google may use free-tier data to improve its products.
 - "Delete everything" removes your people, memories and memos from this app's database. Anonymous vote counts stay.
 - The AI can still get things wrong. Always read a memo before sending it.
 
 ## Next
 
 - Voice memos: ramble for 30 seconds and get a message that sounds like you
-- Your own photos on memory cards
+- A private link your friend can open to see the cassette and play the song
 - More languages
 
 ---

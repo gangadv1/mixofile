@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 
-from . import learning, memo, storage
+from . import learning, memo, song, storage
 
 load_dotenv()
 STATIC = Path(__file__).parent.parent / "static"
@@ -62,9 +62,8 @@ def short_text(most: int, least: int = 1):
 
 
 Color = Literal["pink", "yellow", "blue", "green", "purple", "orange"]
-Cover = Literal["dreamy", "rainy", "party", "sunny", "brave", "goofy"]
 Picture = Literal["bus", "mic", "mango", "cake", "book", "star"]
-Feeling = Literal["miss", "here", "sorry", "thanks", "smile"]
+Feeling = Literal["song", "miss", "here", "sorry", "thanks", "smile"]
 LAST_TALKED = {"today": 0, "week": 7, "month": 30, "months": 90}
 
 
@@ -74,12 +73,13 @@ class NewPerson(BaseModel):
     artist: short_text(80)
     spotify: short_text(300, 0) = ""
     color: Color = "pink"
-    cover: Cover = "dreamy"
+    why: short_text(200, 0) = ""
     last_talked: Literal["today", "week", "month", "months"] = "month"
 
 
-class PersonChange(BaseModel):
-    cover: Cover
+class SongChange(BaseModel):
+    spotify: short_text(300, 0) = ""
+    why: short_text(200, 0) = ""
 
 
 class NewMemory(BaseModel):
@@ -101,12 +101,11 @@ class MemoChange(BaseModel):
 def spotify_id(link: str) -> str | None:
     if not link:
         return None
-    match = re.match(r"https://open\.spotify\.com/(?:intl-[a-z-]+/)?track/([A-Za-z0-9]{22})",
-                     link)
-    if not match:
+    track = song.track_id(link)
+    if not track:
         raise HTTPException(422, "That isn't a Spotify song link. "
                                  "In Spotify, use Share, then Copy Song Link.")
-    return match.group(1)
+    return track
 
 
 # Routes --------------------------------------------------------------------
@@ -127,9 +126,10 @@ def new_person(body: NewPerson, owner: Owner):
     if len(storage.list_people(owner)) >= 30:
         raise HTTPException(409, "Your drive is full. Delete a mixofile first.")
     last = datetime.now(timezone.utc) - timedelta(days=LAST_TALKED[body.last_talked])
-    person_id = storage.add_person(owner, body.name, body.song, body.artist,
-                                   spotify_id(body.spotify), body.color, body.cover,
-                                   last.isoformat())
+    track = spotify_id(body.spotify)
+    cover = song.lookup(track)["cover_url"] if track else None
+    person_id = storage.add_person(owner, body.name, body.song, body.artist, track,
+                                   body.color, cover, body.why, last.isoformat())
     return storage.get_person(owner, person_id)
 
 
@@ -139,9 +139,20 @@ def one_person(person_id: int, owner: Owner):
 
 
 @app.patch("/api/people/{person_id}")
-def change_person(person_id: int, body: PersonChange, owner: Owner):
-    found(storage.set_cover(owner, person_id, body.cover))
-    return {"ok": True}
+def change_song(person_id: int, body: SongChange, owner: Owner):
+    person = found(storage.get_person(owner, person_id))
+    track = spotify_id(body.spotify)
+    cover = person["cover_url"]
+    if track != person["spotify_id"] or not cover:
+        cover = song.lookup(track)["cover_url"] if track else None
+    storage.set_song(owner, person_id, track, cover, body.why)
+    return storage.get_person(owner, person_id)
+
+
+@app.get("/api/song")
+def find_song(link: short_text(300)):
+    """Lets the form show the real cover as soon as a link is pasted."""
+    return song.lookup(spotify_id(link))
 
 
 @app.delete("/api/people/{person_id}")
@@ -175,7 +186,7 @@ def remove_memory(memory_id: int, owner: Owner):
 def new_memo(person_id: int, body: NewMemo, owner: Owner):
     person = found(storage.get_person(owner, person_id))
     memories = person["memories"]
-    if not memories:
+    if not memories and body.feeling != "song":
         raise HTTPException(409, "Add a memory first, so the memo has something real in it.")
     if not memo.demo_mode() and not storage.take_turn(
             owner, int(os.getenv("DAILY_LIMIT_PER_PERSON", "20")),
@@ -189,7 +200,9 @@ def new_memo(person_id: int, body: NewMemo, owner: Owner):
             person["name"], [m["text"] for m in memories], body.feeling, body.situation,
             liked=storage.style_examples(owner, "yes"),
             disliked=storage.style_examples(owner, "no"),
-            style_rule=learning.STYLES[style][1] if style else "")
+            style_rule=learning.STYLES[style][1] if style else "",
+            song={"title": person["song"], "artist": person["artist"],
+                  "why_it_is_their_song": person["why"]})
     except memo.MemoError as e:
         raise HTTPException(502, str(e)) from e
     memo_id = storage.add_memo(owner, person_id, body.feeling, body.situation, draft.memo,
@@ -227,10 +240,10 @@ def sample(owner: Owner):
     """Fill an empty drive with made-up people."""
     if storage.list_people(owner):
         raise HTTPException(409, "Your drive already has people in it.")
-    for name, song, artist, color, cover, days, memories in SAMPLE:
+    for name, title, artist, track, why, color, days, memories in SAMPLE:
         last = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-        person_id = storage.add_person(owner, name, song, artist, None, color, cover,
-                                       last)
+        person_id = storage.add_person(owner, name, title, artist, track, color,
+                                       song.lookup(track)["cover_url"], why, last)
         for words, picture in memories:
             storage.add_memory(person_id, words, picture)
     return {"ok": True}
@@ -251,15 +264,19 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 # Made-up people for the demo. Never put real friends in this file.
 SAMPLE = [
-    ("Mimi", "dorothea", "Taylor Swift", "pink", "dreamy", 42, [
+    ("Mimi", "dorothea", "Taylor Swift", "670fUmXf4KQekzbEgaXyPA",
+     "We played it the whole way home", "pink", 42, [
         ("We shared one earphone on bus 12", "bus"),
         ("We sang off-key at the school show", "mic"),
         ("She always saved me the last mango slice", "mango")]),
-    ("Mum", "The Best Day", "Taylor Swift", "yellow", "sunny", 2, [
+    ("Mum", "The Best Day (Taylor's Version)", "Taylor Swift", "6ON9UuIq49xXY9GPmHIYRp",
+     "It sounds like growing up with her", "yellow", 2, [
         ("She stayed up to help me finish my science project", "book"),
         ("She baked a lopsided cake for my birthday", "cake")]),
-    ("Tara", "this is me trying", "Taylor Swift", "purple", "rainy", 7, [
+    ("Tara", "this is me trying", "Taylor Swift", "7cm50Lw03k6VvRauJtkyTj",
+     "We both had it on repeat before exams", "purple", 7, [
         ("We studied in the library until it closed", "book")]),
-    ("Jojo", "G.O.A.T.", "Diljit Dosanjh", "green", "party", 1, [
+    ("Jojo", "G.O.A.T.", "Diljit Dosanjh", "46QbY78ha62aiu6gBgC7lS",
+     "He dances to it every single time", "green", 1, [
         ("He danced on a chair and it broke", "star")]),
 ]

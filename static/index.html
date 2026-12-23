@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mixofile</title>
-  <meta name="description" content="A cute memory drive that helps you find the words for your favourite people.">
+  <meta name="description" content="A cute memory drive for sending someone a song that reminds you of them, with the right words.">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Gochi+Hand&family=Nunito:wght@600;800&display=swap">
   <link rel="stylesheet" href="/static/style.css">
@@ -18,7 +18,7 @@
   <p class="demo" id="demo" hidden>Demo mode: memos come from simple templates, not AI. Add a Gemini key to switch it on.</p>
   <main id="view" tabindex="-1"></main>
   <footer>
-    <p>Your drive is tied to this browser. Use nicknames, not full names. To write a memo, that person’s nickname, their memories, and what you type are sent to Google’s Gemini, which may use free-tier data to improve its products. Your votes are also counted, without your name or words, to improve memos for everyone.</p>
+    <p>Your drive is tied to this browser. Use nicknames, not full names. To write a memo, that person’s nickname, song, memories, and what you type are sent to Google’s Gemini, which may use free-tier data to improve its products. Your votes are also counted, without your name or words, to improve memos for everyone.</p>
     <a href="#learning">What Mixofile is learning</a>
     <button class="link" data-do="forget">Delete everything</button>
   </footer>
@@ -27,12 +27,13 @@
     <form id="person-form">
       <h2 id="new-title">New mixofile</h2>
       <label>Their nickname<input name="name" maxlength="30" required></label>
-      <label>Their song<input name="song" maxlength="80" required></label>
+      <label>Spotify link to their song<input name="spotify" type="url" maxlength="300" placeholder="In Spotify: Share, then Copy Song Link"></label>
+      <div id="found"></div>
+      <label>Song name<input name="song" maxlength="80" required></label>
       <label>Artist<input name="artist" maxlength="80" required></label>
-      <label>Spotify song link (optional)<input name="spotify" type="url" maxlength="300" placeholder="https://open.spotify.com/track/..."></label>
+      <label>Why is this their song? (optional)<input name="why" maxlength="200" placeholder="We played it the whole way home"></label>
       <label>When did you last talk?
         <select name="last_talked"><option value="today">Today</option><option value="week">About a week ago</option><option value="month" selected>About a month ago</option><option value="months">Ages ago</option></select></label>
-      <fieldset><legend>Album cover</legend><div class="pics" id="covers"></div></fieldset>
       <fieldset><legend>Folder colour</legend><div class="swatches" id="swatches"></div></fieldset>
       <p class="error" role="alert"></p>
       <div class="row"><button class="btn pink">Make it</button><button class="btn white" type="button" data-do="close">Cancel</button></div>

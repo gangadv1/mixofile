@@ -12,7 +12,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
     song TEXT NOT NULL, artist TEXT NOT NULL, spotify_id TEXT,
-    color TEXT NOT NULL, cover TEXT NOT NULL DEFAULT 'dreamy', last_hey TEXT, created TEXT NOT NULL);
+    color TEXT NOT NULL, cover_url TEXT, why TEXT NOT NULL DEFAULT '',
+    last_hey TEXT, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY,
     person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
@@ -56,7 +57,8 @@ def init() -> None:
         db.executescript(SCHEMA)
         # Add columns that databases made by the first version don't have.
         for table, column, kind in (
-                ("people", "cover", "TEXT NOT NULL DEFAULT 'dreamy'"),
+                ("people", "cover_url", "TEXT"),
+                ("people", "why", "TEXT NOT NULL DEFAULT ''"),
                 ("memos", "style", "TEXT")):
             if column not in [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
@@ -85,14 +87,15 @@ def get_person(owner: str, person_id: int) -> dict | None:
         return {**dict(row), "memories": [dict(m) for m in memories]}
 
 
-def add_person(owner, name, song, artist, spotify_id, color, cover,
-               last_hey) -> int:
+def add_person(owner, name, song, artist, spotify_id, color, cover_url,
+               why, last_hey) -> int:
     with connect() as db:
         return db.execute(
             """INSERT INTO people (owner, name, song, artist, spotify_id, color,
-                                   cover, last_hey, created) VALUES (?,?,?,?,?,?,?,?,?)""",
-            (owner, name, song, artist, spotify_id, color, cover, last_hey,
-             now())).lastrowid
+                                   cover_url, why, last_hey, created)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (owner, name, song, artist, spotify_id, color, cover_url, why,
+             last_hey, now())).lastrowid
 
 
 def delete_person(owner: str, person_id: int) -> bool:
@@ -101,10 +104,12 @@ def delete_person(owner: str, person_id: int) -> bool:
                           (person_id, owner)).rowcount > 0
 
 
-def set_cover(owner: str, person_id: int, cover: str) -> bool:
+def set_song(owner: str, person_id: int, spotify_id, cover_url, why: str) -> bool:
     with connect() as db:
-        return db.execute("UPDATE people SET cover = ? WHERE id = ? AND owner = ?",
-                          (cover, person_id, owner)).rowcount > 0
+        return db.execute(
+            """UPDATE people SET spotify_id = ?, cover_url = ?, why = ?
+               WHERE id = ? AND owner = ?""",
+            (spotify_id, cover_url, why, person_id, owner)).rowcount > 0
 
 
 def mark_hey(owner: str, person_id: int) -> bool:
@@ -160,7 +165,8 @@ def update_memo(owner: str, memo_id: int, changes: dict) -> dict | None:
 def list_later(owner: str) -> list[dict]:
     with connect() as db:
         rows = db.execute(
-            """SELECT m.id, m.text, m.feeling, m.person_id, p.name, p.color
+            """SELECT m.id, m.text, m.feeling, m.person_id, p.name,
+                      p.song, p.artist, p.spotify_id
                FROM memos m JOIN people p ON p.id = m.person_id
                WHERE m.owner = ? AND m.status = 'later' ORDER BY m.id DESC""", (owner,))
         return [dict(r) for r in rows]
