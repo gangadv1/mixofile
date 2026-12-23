@@ -10,6 +10,7 @@ Course ideas in this file:
 import json
 import logging
 import os
+import time
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -18,6 +19,11 @@ log = logging.getLogger("uvicorn.error")  # shows up in the terminal
 # Tried in order. Google retires models and they get busy, so there are backups.
 # The lite ones write less naturally, so they come last.
 MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+
+MODEL_TIMEOUT = 15  # seconds to wait for one model before trying the next
+TOTAL_TIMEOUT = 40  # seconds before giving up on starting another one
+REST = 300          # seconds a model that just failed goes to the back of the queue
+resting: dict[str, float] = {}
 
 FEELINGS = {
     "song": {
@@ -159,14 +165,24 @@ def check(draft: Draft, memory_count: int) -> Draft:
     return draft
 
 
+def models_to_try() -> list[str]:
+    """The chosen model, then the backups. Ones that just failed go last."""
+    chosen = os.getenv("GEMINI_MODEL")
+    models = list(dict.fromkeys(([chosen] if chosen else []) + MODELS))
+    return sorted(models, key=lambda m: resting.get(m, 0) > time.monotonic())
+
+
 def call_model(system: str, prompt: str, schema: type[BaseModel]) -> str:
     from google import genai
     from google.genai import errors
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
-    chosen = os.getenv("GEMINI_MODEL")
-    models = list(dict.fromkeys(([chosen] if chosen else []) + MODELS))
-    for i, model in enumerate(models):
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip(),
+                          http_options={"timeout": MODEL_TIMEOUT * 1000})
+    give_up = time.monotonic() + TOTAL_TIMEOUT
+    problem = None
+    for model in models_to_try():
+        if problem and time.monotonic() > give_up:
+            break
         try:
             response = client.models.generate_content(
                 model=model,
@@ -177,14 +193,21 @@ def call_model(system: str, prompt: str, schema: type[BaseModel]) -> str:
                     "response_json_schema": schema.model_json_schema(),
                 },
             )
+            resting.pop(model, None)
             return response.text or ""
         except errors.APIError as e:
+            problem = e
             reason = (e.message or "").splitlines() or [""]
             log.warning("Gemini %s failed: %s %s", model, e.code, reason[0][:90])
             # 403 and 404: this key can't use this model. 429 and 5xx: it's busy.
             # Anything else, such as a wrong key, won't be fixed by another model.
-            if i == len(models) - 1 or not (e.code in (403, 404, 429) or e.code >= 500):
+            if not (e.code in (403, 404, 429) or e.code >= 500):
                 raise
+        except Exception as e:  # no answer in time, or the connection dropped
+            log.warning("Gemini %s didn't answer: %s", model, type(e).__name__)
+            problem = errors.APIError(504, {"error": {"message": "No answer in time"}})
+        resting[model] = time.monotonic() + REST
+    raise problem
 
 
 def explain(code: int, message: str) -> str:
@@ -198,7 +221,7 @@ def explain(code: int, message: str) -> str:
     if code == 404:
         return "None of the AI models were found. Check GEMINI_MODEL in .env."
     if code >= 500:
-        return "Google's AI is overloaded right now. Try again in a minute."
+        return "Google's AI is busy and didn't answer. Try again in a minute."
     return "The AI refused the request. The terminal shows the reason."
 
 

@@ -34,6 +34,7 @@ def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(song, "lookup",
                         lambda track: {"title": "dorothea", "cover_url": COVER})
     monkeypatch.setattr(song, "search", lambda title, artist: [])
+    memo.resting.clear()
     storage.init()
 
 
@@ -264,6 +265,8 @@ class FakeGemini:
     def generate_content(self, model, **_):
         self.tried.append(model)
         reply = self.replies[len(self.tried) - 1]
+        if isinstance(reply, Exception):
+            raise reply
         if isinstance(reply, int):
             raise errors.APIError(reply, {"error": {"message": "API key not valid"}})
         return type("Reply", (), {"text": reply})
@@ -404,3 +407,20 @@ def test_the_secret_key_is_only_sent_when_asked_for(client):
     key = client.get("/api/key").json()["key"]
     for page in ("/api/home", f"/api/people/{pid}", "/api/copy", "/api/learning"):
         assert key not in client.get(page).text
+
+
+def test_a_model_that_never_answers_is_skipped(client, monkeypatch):
+    fake = use_gemini(monkeypatch, TimeoutError(), answer("from the backup"),
+                      answer("second memo"))
+    pid = add_mimi(client)
+    assert write(client, pid).json()["text"] == "from the backup"
+    # The next memo goes straight to a model that works.
+    assert write(client, pid).json()["text"] == "second memo"
+    assert fake.tried == ["retired-model", memo.MODELS[0], memo.MODELS[0]]
+
+
+def test_no_answer_from_any_model_is_explained(client, monkeypatch):
+    use_gemini(monkeypatch, *[TimeoutError()] * 4)
+    r = write(client, add_mimi(client))
+    assert r.status_code == 502
+    assert "Try again in a minute" in r.json()["detail"]

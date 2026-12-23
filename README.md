@@ -94,7 +94,7 @@ Using it for real showed two more problems:
 
 - **Checking the AI's answer** (`check` in `app/memo.py`): if it claims to use a memory that doesn't exist, the memo is rejected and tried again.
 - **Learning from votes** (`app/learning.py`): a multi-armed bandit, with a simulation to show how it behaves.
-- **Staying up when a model is busy** (`call_model` in `app/memo.py`): it moves to a backup model. This happened on the very first real run.
+- **Staying up when the AI is busy** (`call_model` in `app/memo.py`): it moves to a backup model if one is overloaded or doesn't answer within 15 seconds, then skips that one for five minutes. Both happened with real use.
 - **Privacy** (`app/storage.py`): every query is limited to its owner, and tests check that strangers can't read each other's memories.
 
 ## Album covers

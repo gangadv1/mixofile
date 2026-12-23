@@ -412,7 +412,11 @@ document.addEventListener('submit', async (e) => {
       button.textContent = 'Rewinding memories…';
       document.body.classList.add('playing');
       const memo = await api('POST', `people/${id}/memos`, { feeling, situation: $('#situation').value });
-      if (person?.id === id && $('#memo')) { draft.memo = memo; draft.feelingUsed = feeling; showMemo(); $('#memo').scrollIntoView({ block: 'nearest' }); }
+      if (person?.id === id && $('#memo')) {
+        // A song feels odd on an apology or when someone's hurting, so leave it off there.
+        draft.memo = { ...memo, noSong: ['sorry', 'here'].includes(feeling) };
+        draft.feelingUsed = feeling;
+        showMemo(); $('#memo').scrollIntoView({ block: 'nearest' }); }
     }
   } catch (err) {
     if (form.id === 'person-form') $('.error', form).textContent = err.message;
