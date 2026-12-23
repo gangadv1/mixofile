@@ -396,3 +396,11 @@ def test_replacing_the_link_locks_the_old_one_out(client):
     assert len(client.get("/api/home").json()["people"]) == 1
     assert laptop.get("/api/home").json()["people"] == []
     assert TestClient(app).post("/api/key", json={"key": old}).status_code == 404
+
+
+def test_the_secret_key_is_only_sent_when_asked_for(client):
+    pid = add_mimi(client)
+    write(client, pid)
+    key = client.get("/api/key").json()["key"]
+    for page in ("/api/home", f"/api/people/{pid}", "/api/copy", "/api/learning"):
+        assert key not in client.get(page).text

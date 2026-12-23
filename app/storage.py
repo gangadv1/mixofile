@@ -135,6 +135,11 @@ def drive_name() -> str:
         return db.execute("SELECT value FROM meta WHERE key = 'drive'").fetchone()["value"]
 
 
+def without_owner(row) -> dict:
+    """The owner id is a secret (it's the private link), so never send it with other data."""
+    return {k: v for k, v in dict(row).items() if k != "owner"}
+
+
 # People -----------------------------------------------------------------
 
 def list_people(owner: str) -> list[dict]:
@@ -143,7 +148,7 @@ def list_people(owner: str) -> list[dict]:
             """SELECT p.*, (SELECT COUNT(*) FROM memories m WHERE m.person_id = p.id)
                       AS memory_count
                FROM people p WHERE owner = ? ORDER BY p.id""", (owner,))
-        return [dict(r) for r in rows]
+        return [without_owner(r) for r in rows]
 
 
 def get_person(owner: str, person_id: int) -> dict | None:
@@ -155,7 +160,7 @@ def get_person(owner: str, person_id: int) -> dict | None:
         memories = db.execute(
             "SELECT id, text, picture FROM memories WHERE person_id = ? ORDER BY id",
             (person_id,))
-        return {**dict(row), "memories": [dict(m) for m in memories]}
+        return {**without_owner(row), "memories": [dict(m) for m in memories]}
 
 
 def add_person(owner, name, song, artist, spotify_id, color, cover_url,
