@@ -129,6 +129,7 @@ def find_cover(body: Song) -> tuple[str | None, str | None, str | None]:
 def home(owner: Owner):
     return {
         "demo": memo.demo_mode(),
+        "temporary": os.getenv("TEMPORARY_STORAGE", "").lower() == "true",
         "people": storage.list_people(owner),
         "later": storage.list_later(owner),
         "feelings": {k: {"label": v["label"], "hint": v["hint"]}

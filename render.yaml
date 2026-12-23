@@ -1,0 +1,21 @@
+# Settings for putting Mixofile online with Render (render.com).
+services:
+  - type: web
+    name: mixofile
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false            # Render asks for this. Never write the key here.
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: TEMPORARY_STORAGE # the free plan clears saved data, so warn people
+        value: "true"
+      - key: DAILY_LIMIT_PER_PERSON
+        value: "10"
+      - key: DAILY_LIMIT_TOTAL
+        value: "100"

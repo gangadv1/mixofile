@@ -54,6 +54,14 @@ const art = (p) => p.cover_url
   : '<span class="art empty" aria-hidden="true">♪</span>';
 const trackLink = (p) => (p.spotify_id ? `https://open.spotify.com/track/${p.spotify_id}` : p.song_link || '');
 
+// The official player from whichever service the song came from.
+function player(p) {
+  const apple = p.song_link?.startsWith('https://music.apple.com/');
+  if (!p.spotify_id && !apple) return '';
+  const src = p.spotify_id ? `https://open.spotify.com/embed/track/${p.spotify_id}` : p.song_link.replace('https://music.', 'https://embed.music.');
+  return `<iframe title="Song player" src="${esc(src)}" height="${p.spotify_id ? 152 : 175}" loading="lazy" allow="autoplay *; encrypted-media *; clipboard-write; fullscreen"></iframe>`;
+}
+
 // The song part of a form. Used for new people and for editing a song.
 const songFields = (p) => `
   <label>Song name<input name="song" maxlength="80" required value="${esc(p.song)}"></label>
@@ -144,7 +152,7 @@ function showPerson() {
       <div class="record"><div class="sleeve">${art(p)}<span class="vinyl"></span></div><p><b>${esc(p.song)}</b>${esc(p.artist)}${p.why ? `<span class="hand">${esc(p.why)}</span>` : ''}${trackLink(p) ? `<a href="${esc(trackLink(p))}" target="_blank" rel="noopener">Listen on ${p.spotify_id ? 'Spotify' : 'Apple Music'}</a>` : ''}</p></div>
       <details class="card" ${p.cover_url ? '' : 'open'}><summary>${p.cover_url ? 'Edit song' : 'Add the album cover'}</summary><form id="song-form">${songFields(p)}
         <button class="btn small blue">Save song</button></form></details>
-      ${p.spotify_id ? `<iframe title="Spotify player" src="https://open.spotify.com/embed/track/${esc(p.spotify_id)}" height="152" loading="lazy" allow="encrypted-media; clipboard-write; fullscreen"></iframe>` : ''}
+      ${player(p)}
       <h2>Memories</h2>
       <div class="polaroids">${p.memories.map((m) => `<article class="polaroid" data-memory="${m.id}">${picture(m.picture)}<p class="hand">${esc(m.text)}</p><button class="x" data-do="drop-memory" data-id="${m.id}" aria-label="Delete this memory">×</button></article>`).join('') || '<p>No memories yet. Add one small, true thing.</p>'}</div>
       <form id="memory-form" class="card"><label>Add a memory<input id="memory-text" name="text" maxlength="200" required placeholder="We shared one earphone on the bus"></label>
@@ -188,6 +196,7 @@ function showMemo() {
 async function loadHome() {
   home = await api('GET', 'home');
   $('#demo').hidden = !home.demo;
+  $('#temporary').hidden = !home.temporary;
   $('#pile').textContent = `Not yet pile (${home.later.length})`;
 }
 
