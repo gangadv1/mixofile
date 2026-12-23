@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import sqlite3
 
@@ -17,14 +18,31 @@ real_lookup, real_search = song.lookup, song.search
 MIMI = {"name": "Mimi", "song": "dorothea", "artist": "Taylor Swift"}
 
 
+def wipe_postgres():
+    with storage.connect() as db:
+        db.execute("DROP TABLE IF EXISTS people, memories, memos, style_votes, meta, usage CASCADE")
+
+
 @pytest.fixture(autouse=True)
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    # Set TEST_DATABASE_URL to run the same tests on Postgres. It is wiped each time!
+    monkeypatch.setenv("DATABASE_URL", os.getenv("TEST_DATABASE_URL", ""))
+    if storage.uses_postgres():
+        wipe_postgres()
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setattr(song, "lookup",
                         lambda track: {"title": "dorothea", "cover_url": COVER})
     monkeypatch.setattr(song, "search", lambda title, artist: [])
     storage.init()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_at_the_end():
+    yield
+    if os.getenv("TEST_DATABASE_URL"):
+        os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+        storage.close()
 
 
 @pytest.fixture
@@ -138,7 +156,7 @@ def test_delete_everything(client):
     client.delete("/api/me")
     with storage.connect() as db:
         for table in ("people", "memories", "memos"):
-            assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+            assert db.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"] == 0
 
 
 def test_spotify_links(client):
@@ -232,6 +250,7 @@ def test_databases_from_the_first_version_still_work(tmp_path, monkeypatch):
             status TEXT, created TEXT);
         INSERT INTO people (owner, name) VALUES ('me', 'Mimi');""")
     db.close()
+    monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("DATABASE_PATH", path)
     storage.init()
     assert storage.list_people("me")[0]["why"] == ""
@@ -322,6 +341,8 @@ def test_drive_survives_a_wiped_server(client, tmp_path, monkeypatch):
     old_drive = client.get("/api/home").json()["drive"]
 
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "after_restart.db"))
+    if storage.uses_postgres():
+        wipe_postgres()
     storage.init()
     # A page that was already open is told, before it can change anything.
     r = client.post("/api/people", json=MIMI, headers={"X-Drive": old_drive})
@@ -345,3 +366,33 @@ def test_an_edited_copy_is_checked(client):
     assert (p["cover_url"], p["song_link"]) == (None, None)
     copy["people"][0]["color"] = "x"
     assert client.post("/api/copy", json=copy).status_code == 422
+
+
+def test_private_link_opens_the_same_drive(client):
+    add_mimi(client)
+    key = client.get("/api/key").json()["key"]
+    laptop = TestClient(app)
+    assert laptop.get("/api/home").json()["new"] is True
+    assert laptop.post("/api/key", json={"key": key}).status_code == 200
+    home = laptop.get("/api/home").json()
+    assert home["new"] is False and home["people"][0]["name"] == "Mimi"
+
+
+def test_wrong_private_links_open_nothing(client):
+    add_mimi(client)
+    stranger = TestClient(app)
+    assert stranger.post("/api/key", json={"key": "x" * 43}).status_code == 404
+    assert stranger.post("/api/key", json={"key": "short"}).status_code == 422
+    assert stranger.get("/api/home").json()["people"] == []
+
+
+def test_replacing_the_link_locks_the_old_one_out(client):
+    add_mimi(client)
+    old = client.get("/api/key").json()["key"]
+    laptop = TestClient(app)
+    laptop.post("/api/key", json={"key": old})
+    new = client.delete("/api/key").json()["key"]
+    assert new != old
+    assert len(client.get("/api/home").json()["people"]) == 1
+    assert laptop.get("/api/home").json()["people"] == []
+    assert TestClient(app).post("/api/key", json={"key": old}).status_code == 404

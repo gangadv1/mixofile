@@ -1,6 +1,9 @@
-"""Everything that touches the database. SQLite, no ORM.
+"""Everything that touches the database. No ORM, just SQL.
 
-Each browser gets a random owner id (see main.py). Every query filters on it,
+Uses Postgres when DATABASE_URL is set (the live site) and a SQLite file otherwise
+(your own computer). The same queries run on both.
+
+Each person gets a random owner id (see main.py). Every query filters on it,
 so one visitor can never read another visitor's memories.
 """
 import os
@@ -8,6 +11,7 @@ import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS people (
@@ -43,24 +47,79 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def uses_postgres() -> bool:
+    return bool(os.getenv("DATABASE_URL"))
+
+
+class Database:
+    """Hides the few differences between SQLite and Postgres."""
+    def __init__(self, connection, postgres: bool):
+        self.connection, self.postgres = connection, postgres
+
+    def execute(self, sql: str, values=()):
+        if self.postgres:
+            sql = sql.replace("?", "%s")
+        return self.connection.execute(sql, tuple(values))
+
+    def insert(self, sql: str, values=()) -> int:
+        """Insert one row and return its new id."""
+        return self.execute(sql + " RETURNING id", values).fetchone()["id"]
+
+    def lock(self) -> None:
+        """Until this connection is done, nobody else gets past here."""
+        self.execute("SELECT pg_advisory_xact_lock(1)" if self.postgres
+                     else "BEGIN IMMEDIATE")
+
+
+@lru_cache
+def pool(url: str):
+    """Connecting to Postgres is slow, so keep a few connections ready."""
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    return ConnectionPool(url, min_size=0, max_size=5, max_idle=120, open=True, timeout=20,
+                          check=ConnectionPool.check_connection,
+                          kwargs={"row_factory": dict_row, "prepare_threshold": None})
+
+
+def close() -> None:
+    if uses_postgres():
+        pool(os.environ["DATABASE_URL"]).close()
+        pool.cache_clear()
+
+
 @contextmanager
 def connect():
-    db = sqlite3.connect(os.getenv("DATABASE_PATH", "mixofile.db"))
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
+    # Both kinds save when the block ends, and undo everything if there's an error.
+    if uses_postgres():
+        with pool(os.environ["DATABASE_URL"]).connection() as connection:
+            yield Database(connection, True)
+        return
+    connection = sqlite3.connect(os.getenv("DATABASE_PATH", "mixofile.db"))
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
     try:
-        with db:  # commits on success, rolls back on an error
-            yield db
+        with connection:
+            yield Database(connection, False)
     finally:
-        db.close()
+        connection.close()
 
 
 def init() -> None:
     with connect() as db:
-        db.executescript(SCHEMA)
+        db.lock()
+        for statement in SCHEMA.split(";"):
+            if statement.strip():
+                if db.postgres:
+                    statement = statement.replace(
+                        "id INTEGER PRIMARY KEY",
+                        "id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY")
+                db.execute(statement)
         # A random name for this database. If it changes, the old data is gone.
-        db.execute("INSERT OR IGNORE INTO meta VALUES ('drive', ?)",
+        db.execute("INSERT INTO meta (key, value) VALUES ('drive', ?) ON CONFLICT DO NOTHING",
                    (secrets.token_hex(8),))
+        if db.postgres:
+            return
         # Add columns that databases made by the first version don't have.
         for table, column, kind in (
                 ("people", "cover_url", "TEXT"),
@@ -102,12 +161,12 @@ def get_person(owner: str, person_id: int) -> dict | None:
 def add_person(owner, name, song, artist, spotify_id, color, cover_url,
                song_link, why, last_hey) -> int:
     with connect() as db:
-        return db.execute(
+        return db.insert(
             """INSERT INTO people (owner, name, song, artist, spotify_id, color,
                                    cover_url, song_link, why, last_hey, created)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (owner, name, song, artist, spotify_id, color, cover_url, song_link,
-             why, last_hey, now())).lastrowid
+             why, last_hey, now()))
 
 
 def delete_person(owner: str, person_id: int) -> bool:
@@ -136,9 +195,9 @@ def mark_hey(owner: str, person_id: int) -> bool:
 
 def add_memory(person_id: int, text: str, picture: str) -> int:
     with connect() as db:
-        return db.execute(
+        return db.insert(
             "INSERT INTO memories (person_id, text, picture) VALUES (?,?,?)",
-            (person_id, text, picture)).lastrowid
+            (person_id, text, picture))
 
 
 def delete_memory(owner: str, memory_id: int) -> bool:
@@ -153,16 +212,16 @@ def delete_memory(owner: str, memory_id: int) -> bool:
 
 def add_memo(owner, person_id, feeling, situation, text, style=None) -> int:
     with connect() as db:
-        return db.execute(
+        return db.insert(
             """INSERT INTO memos (owner, person_id, feeling, situation, ai_text,
                                   text, style, created) VALUES (?,?,?,?,?,?,?,?)""",
-            (owner, person_id, feeling, situation, text, text, style, now())).lastrowid
+            (owner, person_id, feeling, situation, text, text, style, now()))
 
 
 def update_memo(owner: str, memo_id: int, changes: dict) -> dict | None:
     allowed = {k: v for k, v in changes.items() if k in ("text", "vote", "status")}
     with connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.lock()
         old = db.execute("SELECT * FROM memos WHERE id = ? AND owner = ?",
                          (memo_id, owner)).fetchone()
         if old and old["style"] and "vote" in allowed and allowed["vote"] != old["vote"]:
@@ -209,7 +268,8 @@ def style_examples(owner: str, vote: str, limit: int = 3) -> list[str]:
 
 def count_vote(db, feeling, style, old: str | None, new: str) -> None:
     """Add a vote. If someone changes their mind, take the old one back."""
-    db.execute("INSERT OR IGNORE INTO style_votes (feeling, style) VALUES (?, ?)",
+    db.execute("INSERT INTO style_votes (feeling, style) VALUES (?, ?) "
+               "ON CONFLICT DO NOTHING",
                (feeling, style))
     for vote, change in ((old, -1), (new, 1)):
         if vote in ("yes", "no"):
@@ -252,20 +312,22 @@ def backup(owner: str) -> list[dict]:
 def restore(owner: str, people: list[dict]) -> bool:
     """Fill an empty drive from a backup. Does nothing if it already has people."""
     with connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.lock()
         if db.execute("SELECT 1 FROM people WHERE owner = ?", (owner,)).fetchone():
             return False
         for p in people:
-            person_id = db.execute(
+            person_id = db.insert(
                 f"INSERT INTO people (owner, created, {', '.join(PERSON)}) "
                 f"VALUES (?, ?, {', '.join('?' * len(PERSON))})",
-                (owner, now(), *(p[k] for k in PERSON))).lastrowid
-            db.executemany("INSERT INTO memories (person_id, text, picture) VALUES (?,?,?)",
-                           [(person_id, m["text"], m["picture"]) for m in p["memories"]])
-            db.executemany(
-                f"INSERT INTO memos (owner, person_id, created, {', '.join(MEMO)}) "
-                f"VALUES (?, ?, ?, {', '.join('?' * len(MEMO))})",
-                [(owner, person_id, now(), *(m[k] for k in MEMO)) for m in p["memos"]])
+                (owner, now(), *(p[k] for k in PERSON)))
+            for m in p["memories"]:
+                db.execute("INSERT INTO memories (person_id, text, picture) VALUES (?,?,?)",
+                           (person_id, m["text"], m["picture"]))
+            for m in p["memos"]:
+                db.execute(
+                    f"INSERT INTO memos (owner, person_id, created, {', '.join(MEMO)}) "
+                    f"VALUES (?, ?, ?, {', '.join('?' * len(MEMO))})",
+                    (owner, person_id, now(), *(m[k] for k in MEMO)))
         return True
 
 
@@ -275,7 +337,7 @@ def take_turn(owner: str, per_person: int, total: int) -> bool:
     """Count one AI call. Returns False when today's limit is reached."""
     day = now()[:10]
     with connect() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.lock()
         mine = db.execute("SELECT count FROM usage WHERE day = ? AND owner = ?",
                           (day, owner)).fetchone()
         everyone = db.execute("SELECT COALESCE(SUM(count), 0) AS n FROM usage "
@@ -283,9 +345,22 @@ def take_turn(owner: str, per_person: int, total: int) -> bool:
         if (mine and mine["count"] >= per_person) or everyone >= total:
             return False
         db.execute("""INSERT INTO usage VALUES (?, ?, 1)
-                      ON CONFLICT(day, owner) DO UPDATE SET count = count + 1""",
+                      ON CONFLICT(day, owner) DO UPDATE SET count = usage.count + 1""",
                    (day, owner))
         return True
+
+
+def owner_exists(owner: str) -> bool:
+    with connect() as db:
+        return db.execute("SELECT 1 AS found FROM people WHERE owner = ? LIMIT 1",
+                          (owner,)).fetchone() is not None
+
+
+def change_owner(old: str, new: str) -> None:
+    """Give a drive a new key, so the old private link stops working."""
+    with connect() as db:
+        for table in ("people", "memos", "usage"):
+            db.execute(f"UPDATE {table} SET owner = ? WHERE owner = ?", (new, old))
 
 
 def delete_everything(owner: str) -> None:

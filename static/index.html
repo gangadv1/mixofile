@@ -19,7 +19,8 @@
   <p class="demo" id="temporary" hidden>Your mixofiles are saved in this browser. Come back on the same device to find them.</p>
   <main id="view" tabindex="-1"></main>
   <footer>
-    <p>Your drive is saved in this browser, so clearing your browsing data deletes it. Use “Save as album” to keep a PDF. Use nicknames, not full names. To write a memo, that person’s nickname, song, memories, and what you type are sent to Google’s Gemini, which may use free-tier data to improve its products. Your votes are also counted, without your name or words, to improve memos for everyone.</p>
+    <p><span id="kept"></span> Use nicknames, not full names. To write a memo, that person’s nickname, song, memories, and what you type are sent to Google’s Gemini, which may use free-tier data to improve its products. Your votes are also counted, without your name or words, to improve memos for everyone.</p>
+    <button class="link" id="move" data-do="move" hidden>Open on another device</button>
     <a href="#learning">What Mixofile is learning</a>
     <button class="link" data-do="forget">Delete everything</button>
   </footer>
@@ -34,6 +35,15 @@
       <fieldset><legend>Folder colour</legend><div class="swatches" id="swatches"></div></fieldset>
       <p class="error" role="alert"></p>
       <div class="row"><button class="btn pink">Make it</button><button class="btn white" type="button" data-do="close">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="move-dialog" aria-labelledby="move-title">
+    <form method="dialog">
+      <h2 id="move-title">Your private link</h2>
+      <p>Open this on your other phone or laptop to see the same mixofiles. Save it somewhere safe, like your notes.</p>
+      <label>Private link<input id="key" readonly></label>
+      <p><b>Treat it like a password.</b> Anyone who has it can read and change everything.</p>
+      <div class="row"><button class="btn pink" type="button" data-do="copy-key">Copy link</button><button class="btn white" type="button" data-do="close-move">Close</button><button class="link" type="button" data-do="new-key">Someone else has it? Make a new one</button></div>
     </form>
   </dialog>
   <div id="toast" role="status"></div>

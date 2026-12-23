@@ -71,6 +71,9 @@ input[type=checkbox] { width: 24px !important; min-height: 24px !important; heig
 .sleeve { position: relative; width: 220px; margin-right: 0; padding-right: 60px; }
 .vinyl { position: absolute; right: 4px; top: 8px; width: 134px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 0 5px, var(--pink) 5.5px 24px, transparent 24.5px), conic-gradient(#7b4570, var(--ink) 12% 38%, #7b4570 50%, var(--ink) 62% 88%, #7b4570); animation: spin 5s linear infinite; }
 .playing .vinyl { animation-duration: 1s; }
+.logo-spotify { display: block; width: 74px; height: auto; margin: 8px 0 2px; }
+.logo-apple { display: block; height: 28px; width: auto; margin: 8px 0 2px; }
+.song small { display: block; margin-top: 4px; font-size: 12px; }
 .bar { height: 18px; margin: 4px 0; border: 2px solid var(--ink); border-radius: 9px; overflow: hidden; background: #fff; } .bar i { display: block; height: 100%; background: var(--pink); }
 iframe { width: 100%; border: 0; border-radius: 12px; }
 .polaroids { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 18px; }

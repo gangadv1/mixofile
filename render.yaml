@@ -11,6 +11,8 @@ services:
     envVars:
       - key: GEMINI_API_KEY
         sync: false            # Render asks for this. Never write the key here.
+      - key: DATABASE_URL      # from neon.com. Without it, data is cleared often.
+        sync: false
       - key: SECURE_COOKIES
         value: "true"
       - key: TEMPORARY_STORAGE # the free plan clears saved data, so warn people

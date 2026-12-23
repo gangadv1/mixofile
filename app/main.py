@@ -18,12 +18,15 @@ from . import learning, memo, song, storage
 load_dotenv()
 STATIC = Path(__file__).parent.parent / "static"
 COOKIE = "mixofile_id"
+KEY = r"[\w-]{43}"  # what an owner id looks like
+LOGOS = ("spotify", "apple")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     storage.init()
     yield
+    storage.close()
 
 
 app = FastAPI(title="Mixofile", lifespan=lifespan)
@@ -44,7 +47,8 @@ def get_owner(request: Request, response: Response) -> str:
     if page and page != storage.drive_name():
         raise HTTPException(409, "restarted")
     owner = request.cookies.get(COOKIE, "")
-    if not re.fullmatch(r"[\w-]{43}", owner):
+    request.state.new = not re.fullmatch(KEY, owner)
+    if request.state.new:
         owner = secrets.token_urlsafe(32)
         set_owner(response, owner)
     return owner
@@ -130,6 +134,10 @@ class Copy(BaseModel):
     people: Annotated[list[SavedPerson], Field(max_length=30)]
 
 
+class Key(BaseModel):
+    key: Annotated[str, StringConstraints(pattern=rf"^{KEY}$")]
+
+
 def spotify_id(link: str) -> str | None:
     if not link:
         return None
@@ -158,11 +166,16 @@ def find_cover(body: Song) -> tuple[str | None, str | None, str | None]:
 # Routes --------------------------------------------------------------------
 
 @app.get("/api/home")
-def home(owner: Owner):
+def home(owner: Owner, request: Request):
     return {
+        "new": request.state.new,
+        "logos": {k: f"/static/logos/{f.name}" for k in LOGOS
+                  for f in sorted((STATIC / "logos").glob(f"{k}.*"))
+                  if f.suffix in (".svg", ".png")},
         "drive": storage.drive_name(),
         "demo": memo.demo_mode(),
-        "temporary": os.getenv("TEMPORARY_STORAGE", "").lower() == "true",
+        "temporary": (os.getenv("TEMPORARY_STORAGE", "").lower() == "true"
+                      and not storage.uses_postgres()),
         "people": storage.list_people(owner),
         "later": storage.list_later(owner),
         "feelings": {k: {"label": v["label"], "hint": v["hint"]}
@@ -316,6 +329,29 @@ def put_copy_back(body: Copy, owner: Owner):
         p["song_link"] = song.safe_link(p["song_link"])
         p["last_hey"] = p["last_hey"].astimezone(timezone.utc).isoformat()
     return {"restored": storage.restore(owner, people)}
+
+
+# The private link. The key is the owner id, so it must be treated like a password.
+
+@app.get("/api/key")
+def show_key(owner: Owner):
+    return {"key": owner}
+
+
+@app.post("/api/key")
+def use_key(body: Key, owner: Owner, response: Response):
+    if not storage.owner_exists(body.key):
+        raise HTTPException(404, "That link doesn't open a drive. It may have been replaced.")
+    set_owner(response, body.key)
+    return {"ok": True}
+
+
+@app.delete("/api/key")
+def replace_key(owner: Owner, response: Response):
+    new = secrets.token_urlsafe(32)
+    storage.change_owner(owner, new)
+    set_owner(response, new)
+    return {"key": new}
 
 
 @app.delete("/api/me")
