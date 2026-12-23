@@ -4,6 +4,7 @@ Each browser gets a random owner id (see main.py). Every query filters on it,
 so one visitor can never read another visitor's memories.
 """
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS style_votes (
     feeling TEXT NOT NULL, style TEXT NOT NULL,
     yes INTEGER NOT NULL DEFAULT 0, no INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (feeling, style));
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage (
     day TEXT NOT NULL, owner TEXT NOT NULL, count INTEGER NOT NULL,
     PRIMARY KEY (day, owner));
@@ -56,6 +58,9 @@ def connect():
 def init() -> None:
     with connect() as db:
         db.executescript(SCHEMA)
+        # A random name for this database. If it changes, the old data is gone.
+        db.execute("INSERT OR IGNORE INTO meta VALUES ('drive', ?)",
+                   (secrets.token_hex(8),))
         # Add columns that databases made by the first version don't have.
         for table, column, kind in (
                 ("people", "cover_url", "TEXT"),
@@ -64,6 +69,11 @@ def init() -> None:
                 ("memos", "style", "TEXT")):
             if column not in [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
+def drive_name() -> str:
+    with connect() as db:
+        return db.execute("SELECT value FROM meta WHERE key = 'drive'").fetchone()["value"]
 
 
 # People -----------------------------------------------------------------
@@ -213,6 +223,50 @@ def style_votes() -> dict[str, dict[str, tuple[int, int]]]:
         for r in db.execute("SELECT * FROM style_votes"):
             votes.setdefault(r["feeling"], {})[r["style"]] = (r["yes"], r["no"])
     return votes
+
+
+# Backup: the browser keeps a copy, in case the server loses its data --------
+
+PERSON = ("name", "song", "artist", "spotify_id", "color", "cover_url", "song_link",
+          "why", "last_hey")
+MEMO = ("feeling", "situation", "ai_text", "text", "vote", "status")
+
+
+def backup(owner: str) -> list[dict]:
+    people = []
+    with connect() as db:
+        for p in db.execute("SELECT * FROM people WHERE owner = ? ORDER BY id", (owner,)):
+            memories = db.execute(
+                "SELECT text, picture FROM memories WHERE person_id = ? ORDER BY id", (p["id"],))
+            # Only memos that still matter: waiting to be sent, or voted on.
+            memos = db.execute(
+                """SELECT * FROM memos WHERE person_id = ?
+                   AND (status = 'later' OR vote IS NOT NULL) ORDER BY id DESC LIMIT 20""",
+                (p["id"],))
+            people.append({**{k: p[k] for k in PERSON},
+                           "memories": [dict(m) for m in memories],
+                           "memos": [{k: m[k] for k in MEMO} for m in memos][::-1]})
+    return people
+
+
+def restore(owner: str, people: list[dict]) -> bool:
+    """Fill an empty drive from a backup. Does nothing if it already has people."""
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM people WHERE owner = ?", (owner,)).fetchone():
+            return False
+        for p in people:
+            person_id = db.execute(
+                f"INSERT INTO people (owner, created, {', '.join(PERSON)}) "
+                f"VALUES (?, ?, {', '.join('?' * len(PERSON))})",
+                (owner, now(), *(p[k] for k in PERSON))).lastrowid
+            db.executemany("INSERT INTO memories (person_id, text, picture) VALUES (?,?,?)",
+                           [(person_id, m["text"], m["picture"]) for m in p["memories"]])
+            db.executemany(
+                f"INSERT INTO memos (owner, person_id, created, {', '.join(MEMO)}) "
+                f"VALUES (?, ?, ?, {', '.join('?' * len(MEMO))})",
+                [(owner, person_id, now(), *(m[k] for k in MEMO)) for m in p["memos"]])
+        return True
 
 
 # Limits and deletion ----------------------------------------------------

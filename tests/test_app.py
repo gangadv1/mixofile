@@ -312,3 +312,36 @@ def test_search_problem_is_explained(client, monkeypatch):
     monkeypatch.setattr(song, "search", lambda title, artist: None)
     r = client.get("/api/songs", params={"title": "a", "artist": "b"})
     assert r.status_code == 502
+
+
+def test_drive_survives_a_wiped_server(client, tmp_path, monkeypatch):
+    pid = add_mimi(client)
+    memo_id = write(client, pid).json()["id"]
+    client.patch(f"/api/memos/{memo_id}", json={"status": "later", "vote": "yes"})
+    copy = client.get("/api/copy").json()
+    old_drive = client.get("/api/home").json()["drive"]
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "after_restart.db"))
+    storage.init()
+    # A page that was already open is told, before it can change anything.
+    r = client.post("/api/people", json=MIMI, headers={"X-Drive": old_drive})
+    assert (r.status_code, r.json()["detail"]) == (409, "restarted")
+
+    assert client.post("/api/copy", json=copy).json()["restored"] is True
+    home = client.get("/api/home").json()
+    assert home["people"][0]["name"] == "Mimi" and home["people"][0]["memory_count"] == 1
+    assert len(home["later"]) == 1
+    assert client.get("/api/copy").json() == copy
+    assert client.post("/api/copy", json=copy).json()["restored"] is False  # not twice
+
+
+def test_an_edited_copy_is_checked(client):
+    add_mimi(client)
+    copy = client.get("/api/copy").json()
+    client.delete("/api/me")
+    copy["people"][0].update(cover_url="https://evil.com/x", song_link="javascript:alert(1)")
+    client.post("/api/copy", json=copy)
+    p = client.get("/api/copy").json()["people"][0]
+    assert (p["cover_url"], p["song_link"]) == (None, None)
+    copy["people"][0]["color"] = "x"
+    assert client.post("/api/copy", json=copy).status_code == 422

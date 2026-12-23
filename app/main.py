@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from . import learning, memo, song, storage
 
@@ -38,6 +38,11 @@ def set_owner(response: Response, value: str) -> None:
 
 
 def get_owner(request: Request, response: Response) -> str:
+    # The page says which database it was using. If the server has restarted with an
+    # empty one, stop here so the page can put its copy back before anything changes.
+    page = request.headers.get("x-drive")
+    if page and page != storage.drive_name():
+        raise HTTPException(409, "restarted")
     owner = request.cookies.get(COOKIE, "")
     if not re.fullmatch(r"[\w-]{43}", owner):
         owner = secrets.token_urlsafe(32)
@@ -98,6 +103,33 @@ class MemoChange(BaseModel):
     status: Literal["draft", "later", "sent"] | None = None
 
 
+class SavedMemo(BaseModel):
+    feeling: Feeling
+    situation: short_text(300)
+    ai_text: short_text(1000)
+    text: short_text(1000)
+    vote: Literal["yes", "no"] | None
+    status: Literal["draft", "later", "sent"]
+
+
+class SavedPerson(BaseModel):
+    name: short_text(30)
+    song: short_text(80)
+    artist: short_text(80)
+    spotify_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9]{22}$")] | None
+    color: Color
+    cover_url: str | None
+    song_link: str | None
+    why: short_text(200, 0)
+    last_hey: AwareDatetime
+    memories: Annotated[list[NewMemory], Field(max_length=20)]
+    memos: Annotated[list[SavedMemo], Field(max_length=20)]
+
+
+class Copy(BaseModel):
+    people: Annotated[list[SavedPerson], Field(max_length=30)]
+
+
 def spotify_id(link: str) -> str | None:
     if not link:
         return None
@@ -128,6 +160,7 @@ def find_cover(body: Song) -> tuple[str | None, str | None, str | None]:
 @app.get("/api/home")
 def home(owner: Owner):
     return {
+        "drive": storage.drive_name(),
         "demo": memo.demo_mode(),
         "temporary": os.getenv("TEMPORARY_STORAGE", "").lower() == "true",
         "people": storage.list_people(owner),
@@ -268,6 +301,21 @@ def sample(owner: Owner):
         for words, picture in memories:
             storage.add_memory(person_id, words, picture)
     return {"ok": True}
+
+
+@app.get("/api/copy")
+def get_copy(owner: Owner):
+    return {"people": storage.backup(owner)}
+
+
+@app.post("/api/copy", status_code=201)
+def put_copy_back(body: Copy, owner: Owner):
+    people = body.model_dump()["people"]
+    for p in people:  # a copy could have been edited, so check its links again
+        p["cover_url"] = song.safe_cover(p["cover_url"])
+        p["song_link"] = song.safe_link(p["song_link"])
+        p["last_hey"] = p["last_hey"].astimezone(timezone.utc).isoformat()
+    return {"restored": storage.restore(owner, people)}
 
 
 @app.delete("/api/me")

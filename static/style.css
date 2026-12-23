@@ -112,3 +112,13 @@ footer { padding: 24px 0 40px; font-size: 15px; } footer p { max-width: 75ch; } 
 @media (max-width: 800px) { .hero, .desk { grid-template-columns: 1fr; gap: 28px; } }
 @media (max-width: 480px) { .logo { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* "Save as album": printing a mixofile gives a keepsake page. */
+@media print {
+  @page { margin: 10mm; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body, .band.pinkish { background: #fff; }
+  .top, .demo, footer, .writer, .title .btn, .x, form, details, iframe, .desk .row, .record a, #toast { display: none !important; }
+  .band { border: 0; padding: 0; } .desk { display: block; } .cassette { max-width: 330px; margin: 0 auto 14px; }
+  .polaroids { grid-template-columns: repeat(3, 1fr); } .polaroid, .record { break-inside: avoid; }
+}

@@ -12,12 +12,15 @@ let draft = null; // what is on the memo page: {feeling, notes, memo, vote, step
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const shorten = (s, n) => ([...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s);
 
-async function api(method, path, body) {
+async function call(method, path, body) {
   let res;
   try {
     res = await fetch(`/api/${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers: {
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(home.drive && path !== 'home' && path !== 'copy' && { 'X-Drive': home.drive }),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -25,9 +28,48 @@ async function api(method, path, body) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (data.detail === 'restarted') throw new Restarted();
     throw new Error(typeof data.detail === 'string' ? data.detail : 'Something in there isn’t quite right. Check it and try again.');
   }
   return data;
+}
+
+// Free hosting forgets everything when it sleeps, so this browser keeps a copy of
+// the drive. When the server comes back empty, the copy goes back up.
+const COPY = 'mixofile-copy';
+class Restarted extends Error {
+  constructor() { super('The site restarted, so your drive was put back. Try that again.'); }
+}
+
+const hasCopy = () => { try { return !!localStorage.getItem(COPY); } catch { return true; } };
+
+async function saveCopy() {
+  try {
+    localStorage.setItem(COPY, JSON.stringify(await call('GET', 'copy')));
+  } catch (e) { console.warn('Could not save a copy in this browser', e); }
+}
+
+async function putCopyBack() {
+  let copy;
+  try { copy = JSON.parse(localStorage.getItem(COPY)); } catch { return false; }
+  if (!copy?.people?.length) return false;
+  const { restored } = await call('POST', 'copy', copy);
+  return restored;
+}
+
+async function api(method, path, body) {
+  try {
+    const data = await call(method, path, body);
+    if (method !== 'GET') await saveCopy();
+    return data;
+  } catch (e) {
+    if (e instanceof Restarted) {
+      person = draft = null; // the old page numbers don't exist any more
+      if (location.hash === '#home' || !location.hash) await route();
+      else location.hash = 'home';
+    }
+    throw e;
+  }
 }
 
 let toastTimer;
@@ -158,7 +200,7 @@ function showPerson() {
       <form id="memory-form" class="card"><label>Add a memory<input id="memory-text" name="text" maxlength="200" required placeholder="We shared one earphone on the bus"></label>
         <fieldset><legend>Picture</legend><div class="pics">${Object.keys(pictureNames).map((k, i) => `<label title="${pictureNames[k]}"><input type="radio" name="picture" value="${k}" ${i ? '' : 'checked'} aria-label="${pictureNames[k]}">${picture(k)}</label>`).join('')}</div></fieldset>
         <button class="btn small blue">Save memory</button></form>
-      <div class="row"><button class="link" data-do="hey">We talked today</button><button class="link" data-do="drop-person">Delete this mixofile</button></div>
+      <div class="row"><button class="btn small white" data-do="album">Save as album</button><button class="link" data-do="hey">We talked today</button><button class="link" data-do="drop-person">Delete this mixofile</button></div>
     </section>
     <section class="writer"><h2>Write to ${esc(p.name)}</h2><p>You send it yourself. ${esc(p.name)} can’t see this page.</p>
       <div class="row" id="feelings"></div>
@@ -194,16 +236,25 @@ function showMemo() {
 // Actions -------------------------------------------------------------------
 
 async function loadHome() {
-  home = await api('GET', 'home');
+  home = await call('GET', 'home');
+  if (!home.people.length) {
+    let restored = false;
+    try { restored = await putCopyBack(); } catch (e) { console.warn('Could not put the copy back', e); }
+    if (restored) {
+      home = await call('GET', 'home');
+      if (location.hash.startsWith('#person-')) { person = draft = null; history.replaceState(null, '', '#home'); }
+      toast('Welcome back! Your mixofiles are here.');
+    }
+  } else if (!hasCopy()) await saveCopy();
   $('#demo').hidden = !home.demo;
   $('#temporary').hidden = !home.temporary;
   $('#pile').textContent = `Not yet pile (${home.later.length})`;
 }
 
 async function route() {
-  const hash = location.hash.slice(1);
   try {
     await loadHome();
+    const hash = location.hash.slice(1);
     const id = hash.match(/^person-(\d+)$/)?.[1];
     if (id) {
       if (person?.id !== Number(id)) draft = null;
@@ -260,6 +311,7 @@ const actions = {
   },
   later: async () => { await saveMemo({ status: 'later' }); draft.memo.later = true; showMemo(); await loadHome(); toast('Saved in your Not yet pile.'); },
   sent: async () => { await saveMemo({ status: 'sent' }); draft.memo = null; showMemo(); await loadHome(); toast('Yay! You said it.'); },
+  album: () => window.print(),
   hey: async () => { await api('POST', `people/${person.id}/hey`); toast('Lovely. Noted!'); },
   'drop-memory': async (id) => { if (!confirm('Delete this memory?')) return; await api('DELETE', `memories/${id}`); await refreshPerson(); },
   'drop-person': async () => { if (!confirm(`Delete ${person.name}’s mixofile and its memos?`)) return; await api('DELETE', `people/${person.id}`); location.hash = 'home'; },
