@@ -289,10 +289,10 @@ SAMPLE = [
         ("We shared one earphone on bus 12", "bus"),
         ("We sang off-key at the school show", "mic"),
         ("She always saved me the last mango slice", "mango")]),
-    ("Mum", "The Best Day (Taylor's Version)", "Taylor Swift", "6ON9UuIq49xXY9GPmHIYRp",
-     "It sounds like growing up with her", "yellow", 2, [
-        ("She stayed up to help me finish my science project", "book"),
-        ("She baked a lopsided cake for my birthday", "cake")]),
+    ("Family", "The Best Day (Taylor's Version)", "Taylor Swift", "6ON9UuIq49xXY9GPmHIYRp",
+     "It takes me back to our old childhood days", "yellow", 2, [
+        ("We watched our old home videos together", "star"),
+        ("We all blew out the candles on one birthday cake", "cake")]),
     ("Tara", "this is me trying", "Taylor Swift", "7cm50Lw03k6VvRauJtkyTj",
      "We both had it on repeat before exams", "purple", 7, [
         ("We studied in the library until it closed", "book")]),

@@ -170,7 +170,8 @@ def call_model(system: str, prompt: str, schema: type[BaseModel]) -> str:
             )
             return response.text or ""
         except errors.APIError as e:
-            log.warning("Gemini %s failed: %s %s", model, e.code, e.message)
+            reason = (e.message or "").splitlines() or [""]
+            log.warning("Gemini %s failed: %s %s", model, e.code, reason[0][:90])
             # 403 and 404: this key can't use this model. 429 and 5xx: it's busy.
             # Anything else, such as a wrong key, won't be fixed by another model.
             if i == len(models) - 1 or not (e.code in (403, 404, 429) or e.code >= 500):
