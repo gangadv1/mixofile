@@ -2,6 +2,8 @@
 
 **This song reminded me of you: send someone their song, with the right words.**
 
+**[Try it live](https://mixofile-w5pv.onrender.com)** (it may take a minute to wake up)
+
 Hearing a song and thinking of someone is a good reason to text them, but finding the words can be hard. In Mixofile, each person gets a folder with their song and your memories. It helps you write a short message, then you send it yourself with the song attached.
 
 ![Home screen with a smiling cassette and a folder for each person](docs/home.png)
