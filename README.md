@@ -103,4 +103,4 @@ SQLite is a file, so on hosts with temporary storage the data disappears on rest
 
 ---
 
-Made with help from Claude. The people in the demo are made up.
+The people in the demo are made up.
