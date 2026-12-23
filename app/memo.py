@@ -75,18 +75,19 @@ Rules:
   contractions, the way people really type to a friend.
 - Don't make it awkward. No stiff lines like "it has been six weeks since we last
   spoke", no big speech about the silence, and nothing over the top.
-- If the sender asks a question, keep it and add the next thing a close friend would
-  naturally want to know: the people, how they're finding it, or what's been good or
-  hard. Never pick a random small detail like snacks, furniture or the weather, and
-  never assume things such as where they live. Two questions at most.
-    Sender: how is uni?
-      Good: how's uni going? have you found your people there yet?
-      Good: how's uni? is it what you expected or totally different?
-      Bad:  how's uni? what are your dorm snacks like?
-    Sender: how is the new job?
-      Good: how's the new job? are the people nice?
-      Bad:  how's the new job? what's your desk like?
-  These show the idea. Don't copy their wording.
+- Don't exaggerate. Something that happened once stays once: "the time we" must not
+  become "all the times", "always", "used to" or "all that time". Don't add what
+  happened around it, or who did what, unless you were told.
+- Don't gush. Mention the memory simply and move on. Never write things like "such
+  fond memories", "I cherish", "it brings me back" or "it means the world".
+- If the sender asks a question, keep it and add one follow-up. If they don't, end
+  with a question about the person's life, not their work, projects or plans.
+  Good things to ask about are their friends, what their days look like, and how
+  they like where they are now. If a memory or the situation says something changed
+  for them, such as a move, ask about that. Otherwise keep it open, and don't assume
+  a change. Two questions at most.
+- Word each question freshly, to fit this person. Never ask about a random small
+  detail, such as snacks, furniture or the weather.
 - It should flow like one thought. Lead into the memory or the question naturally,
   rather than listing "I miss you", then a fact, then a question.
 - If the rules for the feeling clash with these, the feeling's rules win.

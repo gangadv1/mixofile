@@ -33,7 +33,7 @@ Gemini  ->  checks (valid? real memory?)  ->  you edit  ->  you send
 | Idea | Where it is |
 |---|---|
 | Prompt design | `RULES` in `app/memo.py`: chill tone, not awkward, natural follow-up questions, plus separate rules for each of the six feelings |
-| Few-shot prompting | Good and bad example questions in the prompt, and memos you liked shown as examples of your style |
+| Few-shot prompting | Memos you liked are shown to the AI as examples of your style |
 | Grounding | The AI may use only the song, your reason for choosing it, your memories, and what you typed |
 | Hallucination | The app shows which memory was used and rejects one that doesn't exist. `evals/` measures made-up details |
 | Responsible AI | You always send the message yourself, no guilt-tripping, and a warning when a message isn't enough |
@@ -85,6 +85,11 @@ The same request now gives:
 
 That follow-up is close to one of the examples in the prompt, so the fairer test is a topic the prompt doesn't mention. You can try any situation with `python -m app.check "your situation here"`.
 
+Using it for real showed two more problems:
+
+- **It exaggerated.** One afternoon became "all that time", followed by "such fond memories". Now something that happened once has to stay once, and gushing is out. One of the writing styles had also told it to "linger on the memory", so I rewrote that.
+- **It copied my examples.** "Have you found your people there yet?" turned up word for word, even on topics the examples didn't cover. I replaced the example questions with a description of what to ask about: their friends, their days, and how they like where they are now.
+
 ## What I'd point out in the code
 
 - **Checking the AI's answer** (`check` in `app/memo.py`): if it claims to use a memory that doesn't exist, the memo is rejected and tried again.
@@ -121,9 +126,9 @@ python -m evals.run_evals  # the AI's writing, needs a key
 python -m evals.count      # count made-up details yourself, without seeing which prompt it was
 ```
 
-The evals write memos for 15 made-up situations, with and without the app's main writing rules, then look for invented details in both. Both versions use the same model, so the comparison is fair. The checker is also an AI, so the results need reading by a person. It saves as it goes, so if you reach the free daily limit you can carry on the next day.
+The evals write memos for 16 made-up situations, with and without the app's main writing rules, then look for invented details in both. Both versions use the same model, so the comparison is fair. The checker is also an AI, so the results need reading by a person. It saves as it goes, so if you reach the free daily limit you can carry on the next day.
 
-**Results** (30 memos, 15 situations, `gemini-3.5-flash-lite`):
+**Results** (30 memos, 15 situations, `gemini-3.5-flash-lite`, from before the rules on exaggerating were added):
 
 | | Memos the AI checker flagged for a made-up detail |
 |---|---|

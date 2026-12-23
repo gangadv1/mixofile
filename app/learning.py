@@ -15,7 +15,8 @@ import random
 
 STYLES = {
     "short": ("Short and simple", "Keep it to two or three short, plain sentences."),
-    "warm": ("Warm and detailed", "Be openly affectionate and linger on the memory."),
+    "warm": ("Warm and sincere", "Say plainly that you thought of them or miss them. "
+                                  "One warm line is enough."),
     "playful": ("Light and playful", "Keep the tone light, with a gentle touch of humour "
                                      "where it suits the situation."),
 }
