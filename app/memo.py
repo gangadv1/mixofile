@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field, ValidationError
 log = logging.getLogger("uvicorn.error")  # shows up in the terminal
 
 # Tried in order. Google retires models and they get busy, so there are backups.
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"]
+# The lite ones write less naturally, so they come last.
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
 FEELINGS = {
     "song": {
@@ -30,7 +31,8 @@ FEELINGS = {
         "label": "I miss you",
         "hint": "We haven't talked in a while",
         "rules": "Sound happy to be reaching out. Never make them feel guilty for "
-                 "being quiet. End with one small, easy plan or question.",
+                 "being quiet. End with a small, easy plan, or a question "
+                 "that needs more than 'good, you?' as an answer.",
     },
     "here": {
         "label": "I'm here for you",
@@ -65,12 +67,30 @@ Rules:
 - Use only facts found in the memories and the situation. Never invent a place,
   date, event, feeling of theirs, or shared moment. If there is little to go on,
   write a shorter message.
-- Use one memory, or two if they fit naturally. List the numbers of those you used.
+- If there are memories, use one, or two if they fit naturally. List the numbers of those you used.
 - The song's title, artist, and the sender's reason for choosing it are facts you
   may use. Never quote or describe its lyrics, or guess what it means. Unless the
   feeling is about the song, leave it out: the app adds it below your message.
-- 20 to 70 words. Everyday words, like a text to a friend. No hashtags, no
-  subject line, no poetic phrases, no quoted song lyrics.
+- 20 to 70 words. Make it a chill text, not a letter: relaxed, short sentences,
+  contractions, the way people really type to a friend.
+- Don't make it awkward. No stiff lines like "it has been six weeks since we last
+  spoke", no big speech about the silence, and nothing over the top.
+- If the sender asks a question, keep it and add the next thing a close friend would
+  naturally want to know: the people, how they're finding it, or what's been good or
+  hard. Never pick a random small detail like snacks, furniture or the weather, and
+  never assume things such as where they live. Two questions at most.
+    Sender: how is uni?
+      Good: how's uni going? have you found your people there yet?
+      Good: how's uni? is it what you expected or totally different?
+      Bad:  how's uni? what are your dorm snacks like?
+    Sender: how is the new job?
+      Good: how's the new job? are the people nice?
+      Bad:  how's the new job? what's your desk like?
+  These show the idea. Don't copy their wording.
+- It should flow like one thought. Lead into the memory or the question naturally,
+  rather than listing "I miss you", then a fact, then a question.
+- If the rules for the feeling clash with these, the feeling's rules win.
+- No hashtags, no subject line, no poetic phrases, no quoted song lyrics.
 - Never guilt-trip, threaten, or pressure the person.
 - Set needs_care to true if the situation suggests that anyone may be in danger,
   being hurt, or thinking about ending their life. Otherwise set it to false.
@@ -151,9 +171,9 @@ def call_model(system: str, prompt: str, schema: type[BaseModel]) -> str:
             return response.text or ""
         except errors.APIError as e:
             log.warning("Gemini %s failed: %s %s", model, e.code, e.message)
-            # 404: no such model. 429 and 5xx: this one is busy. Others won't
-            # be fixed by a different model, such as a wrong key.
-            if i == len(models) - 1 or not (e.code in (404, 429) or e.code >= 500):
+            # 403 and 404: this key can't use this model. 429 and 5xx: it's busy.
+            # Anything else, such as a wrong key, won't be fixed by another model.
+            if i == len(models) - 1 or not (e.code in (403, 404, 429) or e.code >= 500):
                 raise
 
 

@@ -45,6 +45,39 @@ On top of that, your own liked and edited memos are shown to Gemini as examples,
 
 To watch the bandit learn with pretend voters, run `python -m evals.simulate_learning`.
 
+## Making it sound like a real text
+
+The first memos were accurate but stiff. This one came from the first version of the prompt:
+
+> Hey Mimi, I miss you! It has been six weeks since we last spoke. It made me think of sharing one earphone on the bus with you. How have you been lately?
+
+Nothing in it is made up, but nobody texts a friend like that, and "how have you been?" is easy to answer with "good, you?". So I changed the prompt:
+
+| Problem | New rule |
+|---|---|
+| Reads like a letter | Make it a chill text: short, relaxed, the way people really type |
+| Makes the silence awkward | No announcing how long it's been, no big speech |
+| The question goes nowhere | Keep the sender's question and add a follow-up |
+
+That fixed the tone but caused a new problem. I had asked for a "specific" follow-up, and got this:
+
+> Hey Mimi, I miss you! How's uni going? What are your dorm snacks like?
+
+The snacks question is random, it assumes she lives in a dorm, and the memory is gone. "Specific" was the wrong word. I changed the rule to ask for **the next thing a close friend would naturally want to know**, and added good and bad examples to the prompt.
+
+The same request now gives:
+
+> Hey Mimi, was just thinking about sharing one earphone on the bus! How's uni going so far? Have you found your people there yet?
+
+That follow-up is close to one of the examples in the prompt, so the fairer test is a topic the prompt doesn't mention. You can try any situation with `python -m app.check "your situation here"`.
+
+## What I'd point out in the code
+
+- **Checking the AI's answer** (`check` in `app/memo.py`): if it claims to use a memory that doesn't exist, the memo is rejected and tried again.
+- **Learning from votes** (`app/learning.py`): a multi-armed bandit, with a simulation to show how it behaves.
+- **Staying up when a model is busy** (`call_model` in `app/memo.py`): it moves to a backup model. This happened on the very first real run.
+- **Privacy** (`app/storage.py`): every query is limited to its owner, and tests check that strangers can't read each other's memories.
+
 ## Album covers
 
 Type a song and artist, and Mixofile finds the real cover using Apple's public music search. You can paste a Spotify link instead. This project stores only the link, not the picture. Each cover is shown whole and unedited, with a link to play the song. All artwork belongs to its owners.
@@ -73,7 +106,7 @@ python -m pytest           # the app itself, no key needed
 python -m evals.run_evals  # the AI's writing, needs a key
 ```
 
-The evals write memos for 14 made-up cases using a one-line prompt and the app's real prompt, then look for invented details in both. The checker is also an AI, so the results need reading by a person.
+The evals write memos for 15 made-up cases using a one-line prompt and the app's real prompt, then look for invented details in both. The checker is also an AI, so the results need reading by a person.
 
 **Results:** not run yet.
 
